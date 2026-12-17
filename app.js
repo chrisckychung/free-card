@@ -40,6 +40,7 @@ function newState() {
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { S = null; }
 if (!S || S.v !== 1 || !S.front) S = newState();
+if (!L.frontItems.includes('reading')) S.front.items = S.front.items.filter(i => i.t !== 'reading' || String(i.v).trim());
 
 let saveTimer = 0, draftWarned = false;
 function persist() {
@@ -515,7 +516,7 @@ function itemsBlock(sideKey, side) {
 function decoBlock(sideKey, side) {
   const d = side.d; const o = orientOf(sideKey); const lk = o === 'h' ? 'h' : 'v';
   const isCoupon = !!side.coupon;
-  return `<section class="card"><h2>${T.deco}</h2>
+  return `<section class="card" data-col="c"><h2>${T.deco}</h2>
     <label>${T.bg}</label>${seg('d.bg.style', [['solid', T.bgSolid], ['band', T.bgBand], ['dots', T.bgDots], ['lines', T.bgLines], ['image', T.bgImage]], d.bg.style, sideKey)}
     ${d.bg.style === 'image' ? imgBlock(sideKey, side, 'bgi') : ''}
     <label>${T.bgColor}</label>${colorRow(sideKey, 'd.bg.color', d.bg.color)}
@@ -532,8 +533,8 @@ function decoBlock(sideKey, side) {
   </section>`;
 }
 function mediaBlock(sideKey, side) {
-  return `<section class="card"><h2>${T.images}</h2>${imgBlock(sideKey, side, 'logo')}${imgBlock(sideKey, side, 'photo')}</section>
-  <section class="card"><h2>${T.qr}</h2><label class="chk"><input type="checkbox" data-side="${sideKey}" data-bind="qr.on" data-rebuild="1" ${side.qr.on ? 'checked' : ''}> ${T.qrOn}</label>
+  return `<section class="card" data-col="b"><h2>${T.images}</h2>${imgBlock(sideKey, side, 'logo')}${imgBlock(sideKey, side, 'photo')}</section>
+  <section class="card" data-col="b"><h2>${T.qr}</h2><label class="chk"><input type="checkbox" data-side="${sideKey}" data-bind="qr.on" data-rebuild="1" ${side.qr.on ? 'checked' : ''}> ${T.qrOn}</label>
   ${side.qr.on ? `<label>${T.qrUrl}</label><input type="url" data-side="${sideKey}" data-bind="qr.url" value="${esc(side.qr.url)}" placeholder="${esc(T.qrPh)}"><label>${T.size} <span class="v">${side.qr.size}mm</span></label><input type="range" min="10" max="30" step="0.5" data-side="${sideKey}" data-bind="qr.size" value="${side.qr.size}"><p class="hint">${T.qrNote}</p>` : ''}</section>`;
 }
 function frontPanel() {
@@ -595,9 +596,18 @@ function build() {
   $('#steps').innerHTML = [['front', T.stepFront], ['back', T.stepBack], ['save', T.stepSave]].map(([k, n]) => `<button type="button" data-act="step" data-val="${k}" aria-current="${st === k ? 'step' : 'false'}">${n}</button>`).join('');
   $('#panel').innerHTML = st === 'front' ? frontPanel() : st === 'back' ? backPanel() : savePanel();
   $('#panel').insertAdjacentHTML('beforeend', `<div class="navb">${st !== 'front' ? `<button type="button" class="btn line" data-act="step" data-val="${st === 'save' ? 'back' : 'front'}">${T.prev}</button>` : '<span></span>'}${st !== 'save' ? `<button type="button" class="btn" data-act="step" data-val="${st === 'front' ? 'back' : 'save'}">${T.next}</button>` : ''}</div>`);
-  $('#panel').querySelectorAll('textarea').forEach(autoGrow);
+  const pb = $('#panelB'), pc = $('#panelC'); pb.innerHTML = ''; pc.innerHTML = '';
+  const mode = layoutMode();
+  if (mode !== 'mobile') {
+    $('#panel').querySelectorAll('[data-col="b"]').forEach(el => pb.appendChild(el));
+    $('#panel').querySelectorAll('[data-col="c"]').forEach(el => (mode === 'wide' ? pc : pb).appendChild(el));
+  }
+  lastDesk = mode;
+  app.querySelectorAll('textarea').forEach(autoGrow);
   draw();
 }
+const layoutMode = () => innerWidth >= 1200 ? 'wide' : innerWidth >= 900 ? 'mid' : 'mobile';
+let lastDesk = null;
 function autoGrow(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
 
 async function draw() {
@@ -611,8 +621,9 @@ async function draw() {
     const side = getSide(k); const ims = await prepare(side); if (tok !== drawToken) return;
     const cv = pv.querySelector(`canvas[data-k="${k}"]`);
     const { W, H } = dims(k); const b = +S.bleed || 0;
-    const boxW = pv.clientWidth / (keys.length > 1 && innerWidth > 700 ? 2 : 1) - 8;
-    const maxH = innerWidth >= 900 ? 420 : Math.min(230, innerHeight * 0.3);
+    const desk = innerWidth >= 900; const pad = desk ? 40 : 0;
+    const boxW = (pv.clientWidth - pad) / (keys.length > 1 && !desk && innerWidth > 700 ? 2 : 1) - 8;
+    const maxH = desk ? (keys.length > 1 ? innerHeight * 0.3 : innerHeight * 0.4) : Math.min(230, innerHeight * 0.3);
     const cssW = Math.min(boxW, maxH * (W + 2 * b) / (H + 2 * b));
     const ppmm = cssW / (W + 2 * b) * Math.min(3, devicePixelRatio || 1);
     const rep = renderCard(cv, side, k, ppmm, { guides: S.guides && S.step !== 'save' }, ims);
@@ -652,7 +663,7 @@ app.addEventListener('click', async e => {
   }
   if (!act) return;
   const side = b.dataset.side ? getSide(b.dataset.side) : null;
-  if (act === 'step') { S.step = b.dataset.val; persist(); build(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  if (act === 'step') { S.step = b.dataset.val; persist(); build(); window.scrollTo({ top: 0, behavior: 'smooth' }); app.querySelectorAll('.wrap>*').forEach(c => c.scrollTop = 0); }
   else if (act === 'preset') {
     const p = L.presets.find(x => x.id === b.dataset.id); const f = S.front; f.d = designFrom(p); f.kind = p.kind;
     persist(); build();
@@ -709,7 +720,7 @@ app.addEventListener('change', async e => {
   else if (t.dataset.bind && (t.type === 'checkbox')) { /* handled on input */ }
 });
 $('#guides').addEventListener('change', e => { S.guides = e.target.checked; persist(); redraw(); });
-addEventListener('resize', redraw);
+addEventListener('resize', () => { if (layoutMode() !== lastDesk) build(); else redraw(); });
 
 /* shell texts */
 document.title = T.title + ' | ' + L.blog.name;

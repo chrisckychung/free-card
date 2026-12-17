@@ -73,7 +73,7 @@ window.CARD_I18N = {
       web: ['웹사이트', '예: blog.naver.com/...'], insta: ['인스타그램', '예: @haneul_studio'], kakao: ['카카오톡 채널', '예: 하늘공방'], line: ['LINE', '예: @haneul'], hours: ['영업시간', '예: 매일 11:00~20:00 (월 휴무)'], custom: ['직접 추가 항목', '내용']
     },
     intlPh: { mobile: '예: +82 10-0000-0000', tel: '예: +82 2-000-0000', fax: '예: +82 2-000-0000' },
-    frontItems: ['reading', 'name', 'title', 'dept', 'company', 'slogan', 'mobile', 'tel', 'fax', 'email', 'address', 'web', 'insta', 'kakao', 'hours'],
+    frontItems: ['name', 'title', 'dept', 'company', 'slogan', 'mobile', 'tel', 'fax', 'email', 'address', 'web', 'insta', 'kakao', 'hours'],
     frontOn: ['name', 'title', 'company', 'mobile', 'email'],
     presets: [
       { id: 'office', n: '사무·회사', kind: 'person', bg: { style: 'solid', color: '#ffffff' }, accent: '#1f3a5f', text: '#1d2430', border: 'none', layout: { h: 'left', v: 'left' }, font: 'sans', ls: 'abbr', sep: ' ', lb: true, la: true },

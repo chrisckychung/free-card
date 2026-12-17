@@ -12,7 +12,8 @@ h1{margin:0;font-size:clamp(24px,5vw,32px);letter-spacing:-.02em;line-height:1.2
 #steps{display:flex;gap:6px;margin-top:14px;flex-wrap:wrap}
 #steps button{flex:1;min-width:88px;padding:10px 8px;border-radius:12px;border:1.5px solid var(--line);background:#fff;font:inherit;font-weight:700;color:var(--mute);cursor:pointer;min-height:44px}
 #steps button[aria-current=step]{background:var(--ac);border-color:var(--ac);color:#fff}
-.wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:1180px;margin:0 auto;padding:14px 14px 40px}
+.hin{max-width:2400px;margin:0 auto}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:2400px;margin:0 auto;padding:14px 14px 40px}
 .pvbox{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0 8px;margin:-8px 0 0;box-shadow:0 8px 10px -10px rgba(0,0,0,.25)}
 .pvside{margin-top:-8px}
 .left{display:contents}
@@ -24,7 +25,9 @@ h1{margin:0;font-size:clamp(24px,5vw,32px);letter-spacing:-.02em;line-height:1.2
 .pvtools{display:flex;justify-content:center;gap:8px;align-items:center;font-size:13px;color:var(--mute);margin-top:6px;flex-wrap:wrap}
 .pvtools small{flex-basis:100%;text-align:center;font-size:12px}
 #livewarn ul{margin:6px auto 0;padding:8px 12px 8px 28px;background:#fff4f2;border:1px solid #f2c7bf;border-radius:10px;font-size:13px;color:#8a2a1a;max-width:640px}
-@media(min-width:900px){.wrap{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);align-items:start}.left{display:block;position:sticky;top:14px}.pvbox{position:static;margin:0;box-shadow:none}.pvside{margin:0}}
+@media(min-width:900px){#app{display:flex;flex-direction:column;height:100vh;height:100dvh}header{flex:none;padding:12px 22px 12px}.hin{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:28px;align-items:center}.hin .blog{grid-column:1/-1;justify-self:start;margin-bottom:4px}h1{font-size:24px}.lead{font-size:14px;margin-top:2px}#steps{grid-column:2;grid-row:2/4;margin:0;min-width:400px}#steps button{min-height:40px;padding:8px}.wrap{flex:1;min-height:0;max-width:none;width:100%;grid-template-columns:minmax(0,1.25fr) minmax(380px,1fr);gap:16px;padding:14px 18px 14px;align-items:stretch}.wrap>*{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-right:6px;scrollbar-width:thin}.left{display:block}.pvbox{position:static;margin:0;padding:0;box-shadow:none}#pv{padding:22px 18px;background:#e9ece9;border-radius:18px;min-height:160px;align-items:center}.pvside{margin:0 0 12px}footer{display:none}}
+@media(min-width:1200px){.wrap{grid-template-columns:minmax(0,1.2fr) minmax(340px,1fr) minmax(320px,.9fr)}}
+#panelC:empty{display:none}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 16px 18px;margin:0 0 14px}
 .card h2{margin:0 0 4px;font-size:19px}
 .hint{color:var(--mute);font-size:13.5px;margin:4px 0 8px}
@@ -99,3 +102,5 @@ footer{text-align:center;color:var(--mute);font-size:12.5px;padding:0 18px 30px;
 .mbox h3{margin:0 0 6px}
 .mbtns{display:grid;gap:8px;margin-top:14px}
 @media(max-width:420px){.card{padding:14px 12px 16px}.seg button{padding:7px 10px;font-size:13.5px}#steps button{min-width:0;font-size:14px}}
+
+@media(min-width:900px){.item{grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px}.ia{grid-column:3;grid-row:1;margin-top:22px}}
