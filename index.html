@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ko" data-app="ko" data-sw="sw.js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>무료 명함 만들기</title>
+<meta name="description" content="가입 없이 무료로 만드는 명함. 앞면은 한국어, 뒷면은 영어·일본어·중국어 명함이나 쿠폰으로. PNG·PDF로 저장해요.">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="무료 명함">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&family=Noto+Serif+KR:wght@400;700&family=Gowun+Dodum&family=Nanum+Myeongjo:wght@400;700&family=Noto+Sans+JP:wght@400;700&family=Noto+Serif+JP:wght@400;700&family=Zen+Maru+Gothic:wght@400;700&family=Shippori+Mincho:wght@400;700&family=Noto+Sans+TC:wght@400;700&family=Noto+Serif+TC:wght@400;700&family=Noto+Sans+SC:wght@400;700&family=Noto+Serif+SC:wght@400;700&family=Noto+Sans:wght@400;700&family=Noto+Serif:wght@400;700&family=Nunito:wght@400;700&family=Playfair+Display:wght@400;700&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+<header>
+<p class="blog" id="blog"></p>
+<h1 id="h1"></h1>
+<p class="lead" id="lead"></p>
+<nav id="steps" aria-label="steps"></nav>
+</header>
+<main class="wrap">
+<div class="left">
+<div class="pvbox">
+<div id="pv" aria-live="polite"></div>
+</div>
+<div class="pvside">
+<div class="pvtools"><label class="chk" style="margin:0"><input type="checkbox" id="guides"> <span id="guidesLbl"></span></label><small id="guideNote"></small></div>
+<div id="livewarn"></div>
+</div>
+</div>
+<div id="panel"></div>
+</main>
+<footer id="foot"></footer>
+</div>
+<div id="toast" role="status" hidden></div>
+<div id="modal" role="dialog" aria-modal="true" hidden></div>
+<script src="i18n.js"></script>
+<script src="qrcode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
