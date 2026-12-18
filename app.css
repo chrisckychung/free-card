@@ -143,3 +143,7 @@ body[data-step=save] .pvbox{position:static;box-shadow:none}
 .layer{border:1px dashed var(--line);border-radius:12px;padding:10px 12px;margin:10px 0}
 .layer .imgh img{height:40px;width:52px;object-fit:contain;border-radius:6px;background:repeating-conic-gradient(#eee 0 25%,#fff 0 50%) 0 0/10px 10px}
 .layer .imgh b{min-width:0;flex:1}
+
+.printad{margin:14px 0 6px;padding:12px;border:1px dashed var(--line,#ddd);border-radius:12px}
+.printad .btn{width:100%}
+.printad .adnote{margin:0 0 8px;font-size:11.5px;color:#888}

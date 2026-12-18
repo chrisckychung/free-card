@@ -1,4 +1,4 @@
-const V = 'free-card-v2';
+const V = 'free-card-v3';
 const CORE = ['./', './index.html', './app.js', './app.css', './i18n.js', './qrcode.js', './manifest.webmanifest', './ja/', './ja/index.html', './ja/manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('free-card-') && k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

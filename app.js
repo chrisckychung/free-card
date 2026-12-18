@@ -719,6 +719,7 @@ function savePanel() {
     <div class="savebtns"><button type="button" class="btn" data-act="png" data-k="front">${T.savePngF}</button>
     ${two ? `<button type="button" class="btn" data-act="png" data-k="back">${T.savePngB}</button>` : ''}
     <button type="button" class="btn dark" data-act="pdf">${two ? T.savePdfDouble : T.savePdfSingle}</button></div>
+    ${T.printLink ? `<div class="printad"><p class="adnote">${T.printAdNote}</p><a class="btn line" href="${T.printLink}" target="_blank" rel="sponsored noopener">🖨 ${T.printLinkText}</a><p class="hint">${T.printLinkHint}</p></div>` : ''}
     <p class="hint">${T.draftNote}</p><button type="button" class="btn line small" data-act="resetAll">${T.resetAll}</button></section>`;
 }
 function build() {
