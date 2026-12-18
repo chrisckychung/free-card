@@ -17,30 +17,88 @@ const uid = () => 'i' + (uidN++).toString(36);
 const clone = o => JSON.parse(JSON.stringify(o));
 
 /* ---------- state ---------- */
-function blankImg() { return { src: '', w: 0, h: 0 }; }
-function designFrom(p) {
-  return { preset: p.id, bg: clone(p.bg), accent: p.accent, text: p.text, border: p.border, layout: clone(p.layout), font: p.font, scale: 100, ls: p.ls, sep: p.sep, lb: p.lb, la: p.la };
-}
+const CATS = window.CARD_CATS;
+const ART = window.CARD_ART;
+const BASE = (document.documentElement.dataset.sw || 'sw.js').replace('sw.js', '');
+const artURL = k => BASE + 'art/' + k + '.png';
+const blankBack = () => ({ layers: [], qr: { on: false, url: '', size: 15, x: 100, y: 100 } });
 function makeItems(types, onList) {
   return types.map(t => ({ id: uid(), t, v: '', on: onList.includes(t), lb: '', cn: '', cs: true }));
 }
+/* design templates: d = look, art = layers to add (cx, cy are centres as fractions of the trimmed card, s = long side in mm or 'h' fraction) */
+function tplDesign(tpl, cat, orient) {
+  const c = CATS.find(x => x.id === cat) || CATS[0];
+  const [bg, ac, tx, font] = c.p || ['#ffffff', '#1f3a5f', '#1d2430', 'sans'];
+  const base = { bg: { style: 'solid', color: bg, art: '' }, accent: ac, text: tx, border: 'none', layout: { h: 'left', v: 'left' }, font, scale: 100, ls: 'abbr', sep: ' ', lb: true, la: true, ah: 'left', ac: 'left', vm: 'spread', div: false };
+  const V = orient === 'v'; const ic = 'icon_' + cat, sc = 'scene_' + cat;
+  const D = (o, kind, art) => ({ d: Object.assign(base, o), kind, art: art || [] });
+  switch (tpl) {
+    case 'clean': return D({ bg: { style: 'solid', color: '#ffffff', art: '' }, accent: '#1f3a5f', text: '#1d2430' }, 'person');
+    case 'band': return D({ bg: { style: 'band', color: '#ffffff', art: '' }, accent: '#2563a6', text: '#1c2b3d', ls: 'word', sep: ' : ' }, 'shop');
+    case 'bottom': return D({ bg: { style: 'bottom', color: '#22262b', art: '' }, accent: '#f2c14e', text: '#f4f4f2', ls: 'en', sep: '  ', lb: false }, 'person');
+    case 'diag': return D({ bg: { style: 'diag', color: '#ffffff', art: '' }, accent: '#e4572e', text: '#1f1f1f', ls: 'enUp', sep: '  ' }, 'person');
+    case 'circle': return D({ bg: { style: 'circle', color: '#fbeef0', art: '' }, accent: '#b5506a', text: '#4a2b33', font: 'round', ls: 'icon', lb: false, ah: 'center', ac: 'center', vm: 'compact', layout: { h: 'center', v: 'center' } }, 'shop');
+    case 'luxe': return D({ bg: { style: 'solid', color: '#1b1b1f', art: '' }, accent: '#c9a45c', text: '#f3ede4', border: 'double', font: 'classic', ls: 'enUp', sep: '  ', lb: false, ah: 'center', ac: 'center', vm: 'compact', layout: { h: 'center', v: 'center' }, div: true }, 'shop');
+    case 'icon': return D({ bg: { style: 'leftbar', color: bg, art: '' }, ls: 'abbr' }, 'person', [{ art: ic, cx: V ? .78 : .86, cy: V ? .14 : .24, s: V ? 13 : 14, tint: 'accent', fade: 0 }]);
+    case 'panel': return D({ layout: { h: 'split', v: 'split' }, ls: 'enUp', sep: '  ', lb: true }, 'person', [{ art: sc, cx: V ? .5 : .18, cy: V ? .16 : .5, s: V ? 24 : 26, tint: 'white', fade: 0 }]);
+    case 'scene': return D({ ls: 'word', sep: ' ', lb: false, div: true }, 'shop', [{ art: sc, cx: V ? .62 : .78, cy: V ? .8 : .66, s: V ? 40 : 38, tint: 'accent', fade: 72 }]);
+    case 'pattern': return D({ bg: { style: 'pattern', color: bg, art: ic }, border: 'line', ls: 'icon', lb: false, ah: 'center', ac: 'center', vm: 'compact', layout: { h: 'center', v: 'center' } }, 'shop', [{ art: ic, cx: .5, cy: V ? .2 : .2, s: 9, tint: 'accent', fade: 0 }]);
+  }
+}
+const TPLS = { basic: ['clean', 'band', 'bottom', 'diag', 'circle', 'luxe'], cat: ['icon', 'panel', 'scene', 'pattern'] };
+function artLayer(spec, key) {
+  const ar = ART[spec.art] || 1; const { W, H } = dims(key); const b = +S.bleed || 0;
+  const w = ar >= 1 ? spec.s : spec.s * ar, h = ar >= 1 ? spec.s / ar : spec.s;
+  const left = b + spec.cx * W - w / 2, top = b + spec.cy * H - h / 2;
+  const TW = W + 2 * b, TH = H + 2 * b;
+  return { id: uid(), kind: 'art', art: spec.art, ar, size: spec.s, x: TW - w ? Math.round(left / (TW - w) * 1000) / 10 : 50, y: TH - h ? Math.round(top / (TH - h) * 1000) / 10 : 50, fade: spec.fade || 0, tint: spec.tint || 'accent', fromDesign: true };
+}
+function applyDesign(side, key, cat, tpl) {
+  const des = tplDesign(tpl, cat, orientOf(key));
+  side.d = des.d; side.d.preset = cat + ':' + tpl; if (!side.coupon) side.kind = des.kind;
+  side.items.forEach(i => delete i.x);
+  side.layers = (side.layers || []).filter(l => !l.fromDesign).concat(side.coupon ? [] : des.art.map(a => artLayer(a, key)));
+}
+function relayDesign() {
+  const fix = (side, key) => { if (!side || side.coupon || !side.d || !side.d.preset) return; const [cat, tpl] = side.d.preset.split(':'); const des = tplDesign(tpl, cat, orientOf(key)); side.layers = side.layers.filter(l => !l.fromDesign).concat(des.art.map(a => artLayer(a, key))); };
+  fix(S.front, 'front'); if (S.backType !== 'none') fix(backSide(false), 'back');
+}
 function newFront() {
-  const p = L.presets[0];
-  return {
-    lang: L.cardLang, orient: 'h', kind: p.kind, items: makeItems(L.frontItems, L.frontOn), d: designFrom(p),
-    logo: Object.assign(blankImg(), { pos: 'group', size: 9 }), photo: Object.assign(blankImg(), { shape: 'round', size: 17 }),
-    bgi: Object.assign(blankImg(), { zoom: 100, x: 50, y: 50, ov: 'none', ova: 35 }), qr: { on: false, url: '', size: 15 }
-  };
+  const f = { lang: L.cardLang, orient: 'h', kind: 'person', items: makeItems(L.frontItems, L.frontOn), d: null, layers: [], qr: { on: false, url: '', size: 15, x: 100, y: 100 } };
+  return f;
 }
 function sizeById(id) { return L.sizes.find(s => s.id === id) || L.sizes[0]; }
 function newState() {
   const sz = sizeById(L.defaultSize);
-  return { v: 1, sizeId: sz.id, w: sz.w, h: sz.h, bleed: 2, safe: 4, front: newFront(), backType: 'none', backLang: L.backLangs[0], backs: { lang: {}, free: null, coupon: null }, backOrientMode: 'same', backOrient: 'h', guides: true, step: 'front' };
+  const st = { v: 1, sizeId: sz.id, w: sz.w, h: sz.h, bleed: 2, safe: 4, front: newFront(), backType: 'none', backLang: L.backLangs[0], backs: { lang: {}, free: null, coupon: null }, backOrientMode: 'same', backOrient: 'h', guides: true, step: 'front' };
+  return st;
+}
+/* move drafts made before image layers existed */
+function migrateSide(s) {
+  if (!s) return;
+  if (!s.layers) {
+    s.layers = [];
+    for (const k of ['logo', 'photo', 'bgi']) {
+      const o = s[k]; if (!o || !o.src) continue;
+      const ar = (o.w || 1) / (o.h || 1);
+      s.layers.push({ id: uid(), kind: 'upload', src: o.src, w: o.w, h: o.h, ar, size: k === 'bgi' ? 0 : (o.size || 14), x: k === 'logo' ? 0 : 100, y: 0, fade: 0, tint: 'none', cover: k === 'bgi' });
+    }
+  }
+  delete s.logo; delete s.photo; delete s.bgi;
+  if (s.d && s.d.bg && s.d.bg.style === 'image') s.d.bg.style = 'solid';
+  if (s.d && s.d.bg && s.d.bg.art === undefined) s.d.bg.art = '';
+  if (!s.qr) s.qr = { on: false, url: '', size: 15 };
+  if (s.qr.x === undefined) { s.qr.x = 100; s.qr.y = 100; }
+  if (s.qr.size < 15) s.qr.size = 15;
 }
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { S = null; }
 if (!S || S.v !== 1 || !S.front) S = newState();
 if (!L.frontItems.includes('reading')) S.front.items = S.front.items.filter(i => i.t !== 'reading' || String(i.v).trim());
+migrateSide(S.front); Object.values(S.backs.lang || {}).forEach(migrateSide); migrateSide(S.backs.free); migrateSide(S.backs.coupon);
+if (!S.front.d) applyDesign(S.front, 'front', 'basic', 'clean');
+/* cover-sized layers migrated from the old background image */
+function fixCover(side, key) { (side.layers || []).forEach(l => { if (l.cover) { l.size = maxLayerSize(l, key); l.x = 50; l.y = 50; delete l.cover; } }); }
 
 let saveTimer = 0, draftWarned = false;
 function persist() {
@@ -53,18 +111,18 @@ function persist() {
 
 function langBackFromFront(lang) {
   const f = S.front;
-  const items = f.items.map(it => ({ id: uid(), t: it.t, v: COPY_TYPES.includes(it.t) ? it.v : '', on: it.on, lb: '', cn: it.t === 'custom' ? '' : '', cs: it.cs, src: it.id }));
+  const items = f.items.map(it => ({ id: uid(), t: it.t, v: COPY_TYPES.includes(it.t) ? it.v : '', on: it.on, lb: '', cn: '', cs: it.cs, src: it.id }));
   if (lang === 'ja' && !items.some(i => i.t === 'reading')) items.unshift({ id: uid(), t: 'reading', v: '', on: false, lb: '', cn: '', cs: true });
-  return { lang, kind: f.kind, items, d: clone(f.d), logo: clone(f.logo), photo: clone(f.photo), bgi: clone(f.bgi), qr: clone(f.qr), fromFront: true };
+  return { lang, kind: f.kind, items, d: clone(f.d), layers: clone(f.layers), qr: clone(f.qr), fromFront: true };
 }
 function freeBack() {
   const f = S.front;
-  return { lang: L.cardLang, kind: 'none', items: makeItems(L.frontItems.filter(t => t !== 'reading'), []), d: clone(f.d), logo: Object.assign(blankImg(), { pos: 'group', size: 12 }), photo: Object.assign(blankImg(), { shape: 'round', size: 17 }), bgi: Object.assign(blankImg(), { zoom: 100, x: 50, y: 50, ov: 'none', ova: 35 }), qr: { on: false, url: '', size: 18 } };
+  return Object.assign({ lang: L.cardLang, kind: 'none', items: makeItems(L.frontItems.filter(t => t !== 'reading'), []), d: clone(f.d) }, blankBack());
 }
 function couponBack() {
   const f = S.front;
-  return { lang: L.cardLang, kind: 'none', items: [], d: clone(f.d), logo: blankImg(), photo: blankImg(), bgi: Object.assign(blankImg(), { zoom: 100, x: 50, y: 50, ov: 'none', ova: 35 }), qr: { on: false, url: '', size: 15 },
-    coupon: { type: 'stamp', count: 10, shape: 'circle', num: true, last: true, lastText: '', title: '', reward: '', period: '', terms: '', nameOn: false, nameLabel: '', disc: '' } };
+  return Object.assign({ lang: L.cardLang, kind: 'none', items: [], d: clone(f.d) }, blankBack(), {
+    coupon: { type: 'stamp', count: 10, shape: 'circle', num: true, last: true, lastText: '', title: '', reward: '', period: '', terms: '', nameOn: false, nameLabel: '', disc: '' } });
 }
 function backSide(create = true) {
   const t = S.backType;
@@ -79,6 +137,13 @@ function dims(k) {
   const o = orientOf(k); const a = Math.max(S.w, S.h), b = Math.min(S.w, S.h);
   return o === 'h' ? { W: a, H: b, o } : { W: b, H: a, o };
 }
+function layerWH(l) { const ar = l.ar || 1; return ar >= 1 ? [l.size, l.size / ar] : [l.size * ar, l.size]; }
+function maxLayerSize(l, key) {
+  const { W, H } = dims(key); const b = +S.bleed || 0; const TW = W + 2 * b, TH = H + 2 * b; const ar = l.ar || 1;
+  return Math.ceil(ar >= 1 ? Math.max(TW, TH * ar) : Math.max(TH, TW / ar));
+}
+function qrMax(key) { const { W, H } = dims(key); return Math.floor(Math.min(W, H) - 2 * (+S.safe || 0)); }
+fixCover(S.front, 'front');
 
 /* ---------- images ---------- */
 const IMG = new Map();
@@ -91,13 +156,13 @@ function getImg(src) {
 async function fileToData(file, kind) {
   const url = URL.createObjectURL(file);
   const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-  const max = kind === 'bgi' ? 2600 : 1600;
+  const max = 2600;
   const sc = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
   const w = Math.round(im.naturalWidth * sc), h = Math.round(im.naturalHeight * sc);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   c.getContext('2d').drawImage(im, 0, 0, w, h);
   URL.revokeObjectURL(url);
-  const png = kind === 'logo' || /png|gif|webp|svg/.test(file.type) && kind !== 'bgi';
+  const png = /png|gif|webp|svg/.test(file.type);
   return { src: c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.92), w, h, ow: im.naturalWidth, oh: im.naturalHeight };
 }
 
@@ -186,43 +251,66 @@ function labelFor(side, it) {
 function typeName(it) { return it.t === 'custom' ? (it.cn || L.types.custom[0]) : L.types[it.t][0]; }
 
 /* ---------- card renderer ---------- */
-async function prepare(side) { await ensureFonts(side); const ims = {}; for (const k of ['logo', 'photo', 'bgi']) ims[k] = side[k] && side[k].src ? await getImg(side[k].src) : null; return ims; }
+async function prepare(side) {
+  await ensureFonts(side); const ims = {};
+  for (const l of side.layers || []) ims[l.id] = await getImg(l.kind === 'art' ? artURL(l.art) : l.src);
+  if (side.d.bg.style === 'pattern' && side.d.bg.art) ims._pattern = await getImg(artURL(side.d.bg.art));
+  return ims;
+}
+const TINT = new Map();
+function tinted(im, color) {
+  const k = im.src + '|' + color; if (TINT.has(k)) return TINT.get(k);
+  const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+  const x = c.getContext('2d'); x.drawImage(im, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, c.width, c.height);
+  TINT.set(k, c); return c;
+}
+function tintColor(side, t) { return t === 'white' ? '#ffffff' : t === 'text' ? side.d.text : t === 'black' ? '#111111' : t === 'none' ? null : side.d.accent; }
 
 function renderCard(canvas, side, key, ppmm, opt = {}, ims = {}) {
   const { W, H } = dims(key); const b = +S.bleed || 0, sf = +S.safe || 0;
   const TW = W + 2 * b, TH = H + 2 * b;
   canvas.width = Math.round(TW * ppmm); canvas.height = Math.round(TH * ppmm);
   const ctx = canvas.getContext('2d'); const P = v => v * ppmm;
-  const d = side.d; const rep = { warn: [], marks: [] }; const sideName = key === 'front' ? T.front : T.back;
+  const d = side.d; const rep = { warn: [], marks: [], text: [] }; const sideName = key === 'front' ? T.front : T.back;
   const stack = stackOf(side);
   const font = (w, mm) => `${w} ${P(mm)}px ${stack}`;
   const horiz = W >= H; const layout = d.layout[horiz ? 'h' : 'v'];
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   /* background */
   ctx.fillStyle = d.bg.color || '#fff'; ctx.fillRect(0, 0, P(TW), P(TH));
-  if (d.bg.style === 'image' && ims.bgi) {
-    const im = ims.bgi, g = side.bgi; const sc = Math.max(TW / im.naturalWidth, TH / im.naturalHeight) * (g.zoom / 100);
-    const dw = im.naturalWidth * sc, dh = im.naturalHeight * sc;
-    const x = (TW - dw) * (g.x / 100), y = (TH - dh) * (g.y / 100);
-    ctx.drawImage(im, P(x), P(y), P(dw), P(dh));
-    const ppi = Math.round(im.naturalWidth / (dw / MM_IN));
-    if (ppi < 200) rep.warn.push(T.wLowRes(sideName, T.bgImg, ppi));
-    if (g.ov !== 'none') { ctx.fillStyle = g.ov === 'dark' ? `rgba(0,0,0,${g.ova / 100})` : `rgba(255,255,255,${g.ova / 100})`; ctx.fillRect(0, 0, P(TW), P(TH)); }
-  } else if (d.bg.style === 'band') {
-    ctx.fillStyle = d.accent; ctx.fillRect(0, 0, P(TW), P(b + H * 0.2));
-  } else if (d.bg.style === 'dots') {
-    ctx.fillStyle = hexA(d.accent, .16); for (let y = 1.6; y < TH; y += 3.2) for (let x = (Math.round(y / 3.2) % 2) * 1.6 + 1.6; x < TW; x += 3.2) { ctx.beginPath(); ctx.arc(P(x), P(y), P(.34), 0, 7); ctx.fill(); }
-  } else if (d.bg.style === 'lines') {
-    ctx.strokeStyle = hexA(d.accent, .14); ctx.lineWidth = P(.25); for (let x = -TH; x < TW; x += 2.6) { ctx.beginPath(); ctx.moveTo(P(x), P(TH)); ctx.lineTo(P(x + TH), 0); ctx.stroke(); }
-  }
-  /* regions */
   let box = { x: b + sf, y: b + sf, w: W - 2 * sf, h: H - 2 * sf };
-  let panel = null;
+  const st = d.bg.style;
+  if (st === 'band') { ctx.fillStyle = d.accent; ctx.fillRect(0, 0, P(TW), P(b + H * 0.2)); }
+  else if (st === 'leftbar') { ctx.fillStyle = d.accent; ctx.fillRect(0, 0, P(b + 2.6), P(TH)); }
+  else if (st === 'bottom') { ctx.fillStyle = d.accent; ctx.fillRect(0, P(b + H * 0.82), P(TW), P(TH)); }
+  else if (st === 'diag') { ctx.fillStyle = d.accent; ctx.beginPath(); ctx.moveTo(P(b + W * .7), 0); ctx.lineTo(P(TW), 0); ctx.lineTo(P(TW), P(TH)); ctx.lineTo(P(b + W * .5), P(TH)); ctx.closePath(); ctx.fill(); }
+  else if (st === 'circle') { ctx.fillStyle = hexA(d.accent, .16); ctx.beginPath(); ctx.arc(P(b + W), P(b + H), P(Math.min(W, H) * .62), 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(P(b), P(b), P(Math.min(W, H) * .3), 0, 7); ctx.fill(); }
+  else if (st === 'dots') { ctx.fillStyle = hexA(d.accent, .16); for (let y = 1.6; y < TH; y += 3.2) for (let x = (Math.round(y / 3.2) % 2) * 1.6 + 1.6; x < TW; x += 3.2) { ctx.beginPath(); ctx.arc(P(x), P(y), P(.34), 0, 7); ctx.fill(); } }
+  else if (st === 'lines') { ctx.strokeStyle = hexA(d.accent, .14); ctx.lineWidth = P(.25); for (let x = -TH; x < TW; x += 2.6) { ctx.beginPath(); ctx.moveTo(P(x), P(TH)); ctx.lineTo(P(x + TH), 0); ctx.stroke(); } }
+  else if (st === 'pattern' && ims._pattern) {
+    const im = ims._pattern; const tc = tinted(im, d.accent); const ar = im.naturalWidth / im.naturalHeight; const s = 6.5; const w = ar >= 1 ? s : s * ar, h = ar >= 1 ? s / ar : s;
+    ctx.save(); ctx.globalAlpha = .13; let row = 0;
+    for (let y = 2; y < TH + 6; y += 10, row++) for (let x = (row % 2) * 6 - 2; x < TW + 6; x += 12) { ctx.save(); ctx.translate(P(x), P(y)); ctx.rotate(((row * 7 + Math.round(x)) % 5 - 2) * .1); ctx.drawImage(tc, P(-w / 2), P(-h / 2), P(w), P(h)); ctx.restore(); }
+    ctx.restore();
+  }
+  if (st === 'band') { const bh = H * 0.2; box.y = b + bh + 2.6; box.h = H - bh - 2.6 - sf; }
+  if (st === 'leftbar') { box.x += 1.5; box.w -= 1.5; }
+  if (st === 'bottom') { box.h = H * .82 - sf - 2.2; }
+  if (st === 'diag') { box.w = W * .5 - sf - 1; }
   if (layout === 'split') {
-    if (horiz) { const pw = W * 0.36; panel = { x: 0, y: 0, w: b + pw, h: TH, ix: b + sf * .8, iy: b + sf, iw: pw - sf * 1.6, ih: H - 2 * sf }; box.x = b + pw + sf; box.w = W - pw - 2 * sf; }
-    else { const ph = H * 0.32; panel = { x: 0, y: 0, w: TW, h: b + ph, ix: b + sf, iy: b + sf * .8, iw: W - 2 * sf, ih: ph - sf * 1.6 }; box.y = b + ph + sf; box.h = H - ph - 2 * sf; }
-    ctx.fillStyle = d.accent; ctx.fillRect(0, 0, P(panel.w), P(panel.h));
-  } else if (d.bg.style === 'band') { const bh = H * 0.2; box.y = b + bh + 2.6; box.h = H - bh - 2.6 - sf; }
+    if (horiz) { const pw = W * 0.36; ctx.fillStyle = d.accent; ctx.fillRect(0, 0, P(b + pw), P(TH)); box.x = b + pw + sf; box.w = W - pw - 2 * sf; }
+    else { const ph = H * 0.32; ctx.fillStyle = d.accent; ctx.fillRect(0, 0, P(TW), P(b + ph)); box.y = b + ph + sf; box.h = H - ph - 2 * sf; }
+  }
+  /* image layers (behind text) */
+  for (const l of side.layers || []) {
+    const im = ims[l.id]; if (!im) continue;
+    l.ar = l.ar || im.naturalWidth / im.naturalHeight;
+    const [w, h] = layerWH(l); const x = (TW - w) * (l.x / 100), y = (TH - h) * (l.y / 100);
+    const col = l.kind === 'art' ? tintColor(side, l.tint) : null;
+    ctx.save(); ctx.globalAlpha = 1 - (l.fade || 0) / 100;
+    ctx.drawImage(col ? tinted(im, col) : im, P(x), P(y), P(w), P(h)); ctx.restore();
+    if (l.kind === 'upload') { const ppi = Math.round(im.naturalWidth / (w / MM_IN)); if (ppi < 200) rep.warn.push(T.wLowRes(sideName, T.layerUp, ppi)); }
+  }
   /* border */
   if (d.border !== 'none') {
     ctx.strokeStyle = d.accent; const ins = 2.8;
@@ -232,7 +320,7 @@ function renderCard(canvas, side, key, ppmm, opt = {}, ims = {}) {
   }
   if (side.coupon) { drawCoupon(ctx, side, box, P, font, rep, sideName); return finish(); }
 
-  /* content */
+  /* text */
   const on = side.items.filter(i => i.on && String(i.v).trim());
   let head = null;
   if (side.kind === 'person') head = on.find(i => i.t === 'name') || null;
@@ -240,82 +328,47 @@ function renderCard(canvas, side, key, ppmm, opt = {}, ims = {}) {
   const reading = head && head.t === 'name' ? on.find(i => i.t === 'reading') : null;
   const subs = on.filter(i => HEAD_TYPES.includes(i.t) && i !== head && i !== reading);
   const contacts = on.filter(i => CONTACT_TYPES.includes(i.t));
-  const hasLogo = !!(ims.logo && side.logo.src), hasPhoto = !!(ims.photo && side.photo.src);
   const hasQR = !!(side.qr.on && side.qr.url.trim());
   if (side.qr.on && !side.qr.url.trim()) rep.warn.push(T.wQrEmpty(sideName));
-  const align = layout === 'center' ? 'center' : 'left';
-  const spread = layout !== 'center';
-  let qs = +side.qr.size || 15, ps = +side.photo.size || 17;
-  const logoH = +side.logo.size || 9;
-  const logoW = hasLogo ? logoH * ims.logo.naturalWidth / ims.logo.naturalHeight : 0;
-  let groupLogo = hasLogo, groupPhoto = false, groupQR = false;
-  const imgPpi = (im, src, mmW) => Math.round(im.naturalWidth / (mmW / MM_IN));
-  /* place images */
-  if (panel) {
-    const list = [];
-    if (hasPhoto) list.push({ k: 'photo', w: ps, h: ps });
-    if (hasLogo) { list.push({ k: 'logo', w: logoW, h: logoH }); groupLogo = false; }
-    if (hasQR && horiz) list.push({ k: 'qr', w: qs, h: qs });
-    else if (hasQR) groupQR = true;
-    const gap = 2.2; let tot = list.reduce((a, e) => a + e.h, 0) + gap * Math.max(0, list.length - 1);
-    let f = Math.min(1, panel.ih / (tot || 1)); list.forEach(e => { const mw = panel.iw; let ww = e.w * f, hh = e.h * f; if (ww > mw) { hh *= mw / ww; ww = mw; } e.w = ww; e.h = hh; });
-    tot = list.reduce((a, e) => a + e.h, 0) + gap * Math.max(0, list.length - 1);
-    let yy = panel.iy + (panel.ih - tot) / 2;
-    for (const e of list) {
-      const xx = panel.ix + (panel.iw - e.w) / 2;
-      if (e.k === 'photo') { drawImgBox(ctx, ims.photo, P(xx), P(yy), P(e.w), P(e.h), side.photo.shape); if (imgPpi(ims.photo, side.photo, e.w) < 200) rep.warn.push(T.wLowRes(sideName, T.photo, imgPpi(ims.photo, side.photo, e.w))); }
-      if (e.k === 'logo') { drawImgBox(ctx, ims.logo, P(xx), P(yy), P(e.w), P(e.h)); if (imgPpi(ims.logo, side.logo, e.w) < 200) rep.warn.push(T.wLowRes(sideName, T.logo, imgPpi(ims.logo, side.logo, e.w))); }
-      if (e.k === 'qr') { drawQR(ctx, side.qr.url.trim(), P(xx), P(yy), P(e.w)); if (e.w < 14.5) rep.warn.push(T.wQr(sideName, Math.round(e.w))); }
-      yy += e.h + gap;
-    }
-  } else if (horiz) {
-    const col = []; if (hasPhoto) col.push('photo'); if (hasQR) col.push('qr');
-    if (col.length) {
-      let cw = Math.max(hasPhoto ? ps : 0, hasQR ? qs : 0);
-      const need = (hasPhoto ? ps : 0) + (hasQR ? qs : 0) + (col.length > 1 ? 2 : 0);
-      if (need > box.h) { const f = box.h / need; ps *= f; qs *= f; cw *= f; }
-      const cx = box.x + box.w - cw; box.w -= cw + 3;
-      if (hasPhoto) { drawImgBox(ctx, ims.photo, P(cx + (cw - ps) / 2), P(box.y), P(ps), P(ps), side.photo.shape); if (imgPpi(ims.photo, side.photo, ps) < 200) rep.warn.push(T.wLowRes(sideName, T.photo, imgPpi(ims.photo, side.photo, ps))); }
-      if (hasQR) { drawQR(ctx, side.qr.url.trim(), P(cx + (cw - qs) / 2), P(box.y + box.h - qs), P(qs)); if (qs < 14.5) rep.warn.push(T.wQr(sideName, Math.round(qs))); }
-    }
-  } else { groupPhoto = hasPhoto; groupQR = hasQR; }
-  let topW = box.w;
-  if (hasLogo && groupLogo && side.logo.pos === 'corner') {
-    groupLogo = false; const lw = Math.min(logoW, box.w * .4), lh = lw * logoH / (logoW || 1);
-    drawImgBox(ctx, ims.logo, P(box.x + box.w - lw), P(box.y), P(lw), P(lh)); topW = box.w - lw - 2;
-    if (imgPpi(ims.logo, side.logo, lw) < 200) rep.warn.push(T.wLowRes(sideName, T.logo, imgPpi(ims.logo, side.logo, lw)));
-  }
-  /* text sizes and fitting */
+  const ah = d.ah || (layout === 'center' ? 'center' : 'left');
+  const ac = d.ac || (layout === 'center' ? 'center' : 'left');
+  const spread = (d.vm || (layout === 'center' ? 'compact' : 'spread')) === 'spread';
+  const A2P = a => a === 'center' ? 50 : a === 'right' ? 100 : 0;
+  const posOf = (v, a) => (v === undefined || v === null || v === '') ? A2P(a) : +v;
+  const PX = (pos, w, maxW) => box.x + (maxW - w) * pos / 100;
   const sc = (d.scale || 100) / 100;
   const base = { r: 2.1, h: 4.6, s: 2.6, c: 2.3 };
   const cLines = contacts.reduce((a, i) => a + String(i.v).split('\n').length, 0);
+  const divH = d.div && (head || subs.length) && contacts.length ? 2.6 : 0;
   const meas = f => {
-    let top = 0; if (groupLogo) top += logoH * f + 1.8; if (groupPhoto) top += ps * f + 1.8;
-    if (reading) top += base.r * sc * f * 1.35; if (head) top += base.h * sc * f * 1.25; top += subs.length * base.s * sc * f * 1.5;
-    let bot = cLines * base.c * sc * f * 1.55; if (groupQR) bot += qs * f + (cLines ? 1.6 : 0);
+    let top = 0;
+    if (reading) top += base.r * sc * f * 1.35; if (head) top += base.h * sc * f * 1.25; top += subs.length * base.s * sc * f * 1.5; top += divH;
+    const bot = cLines * base.c * sc * f * 1.55;
     const gap = top > 0 && bot > 0 ? (spread ? 2 : 3) : 0;
     return { top, bot, need: top + bot + gap, gap };
   };
   let f = 1, m = meas(1);
   while (m.need > box.h && f > 0.72) { f -= 0.02; m = meas(f); }
   if (m.need > box.h + 0.01) { rep.warn.push(T.wFit(sideName)); rep.marks.push({ x: box.x, y: box.y, w: box.w, h: box.h }); }
-  if (!head && !subs.length && !contacts.length && !hasLogo && !hasPhoto && !hasQR && key === 'front') rep.warn.push(T.wEmpty);
-  /* draw lines */
-  const textAt = (txt, wgt, mm, color, y, lh, maxW, item) => {
+  if (!head && !subs.length && !contacts.length && !(side.layers || []).length && !hasQR && key === 'front') rep.warn.push(T.wEmpty);
+  const textAt = (txt, wgt, mm, color, y, lh, item, a) => {
     let size = mm; ctx.font = font(wgt, size); let w = ctx.measureText(txt).width / ppmm;
-    while (w > maxW && size > mm * 0.72) { size *= 0.97; ctx.font = font(wgt, size); w = ctx.measureText(txt).width / ppmm; }
-    const x = align === 'center' ? box.x + (box.w - w) / 2 : box.x;
-    if (w > maxW + 0.05) { rep.warn.push(T.wOverflow(sideName, typeName(item))); rep.marks.push({ x, y, w, h: lh }); }
+    while (w > box.w && size > mm * 0.72) { size *= 0.97; ctx.font = font(wgt, size); w = ctx.measureText(txt).width / ppmm; }
+    const x = PX(posOf(item.x, a), w, box.w);
+    if (w > box.w + 0.05) { rep.warn.push(T.wOverflow(sideName, typeName(item))); rep.marks.push({ x, y, w, h: lh }); }
     ctx.fillStyle = color; ctx.textBaseline = 'middle'; ctx.fillText(txt, P(x), P(y + lh / 2));
-    return w;
+    rep.text.push({ x, y: y + lh * .15, w, h: lh * .7 });
+    return { x, w };
   };
   let y = spread ? box.y : box.y + (box.h - m.need) / 2;
-  if (groupPhoto) { const s2 = ps * f; drawImgBox(ctx, ims.photo, P(align === 'center' ? box.x + (box.w - s2) / 2 : box.x), P(y), P(s2), P(s2), side.photo.shape); y += s2 + 1.8; }
-  if (groupLogo) { const lh = logoH * f, lw = Math.min(lh * ims.logo.naturalWidth / ims.logo.naturalHeight, box.w); drawImgBox(ctx, ims.logo, P(align === 'center' ? box.x + (box.w - lw) / 2 : box.x), P(y), P(lw), P(lw * ims.logo.naturalHeight / ims.logo.naturalWidth)); if (imgPpi(ims.logo, side.logo, lw) < 200) rep.warn.push(T.wLowRes(sideName, T.logo, imgPpi(ims.logo, side.logo, lw))); y += lh + 1.8; }
-  const tw = groupLogo || groupPhoto ? box.w : topW;
-  if (reading) { const lh = base.r * sc * f * 1.35; textAt(String(reading.v).trim(), '400', base.r * sc * f, hexA(d.text, .75), y, lh, tw, reading); y += lh; }
-  if (head) { const lh = base.h * sc * f * 1.25; textAt(String(head.v).trim(), '700', base.h * sc * f, d.text, y, lh, tw, head); y += lh; }
-  for (const it of subs) { const lh = base.s * sc * f * 1.5; textAt(String(it.v).trim(), it.t === 'title' ? '700' : '400', base.s * sc * f, it.t === 'title' || it.t === 'company' ? d.accent : hexA(d.text, .85), y, lh, tw, it); y += lh; }
+  let lastHead = null;
+  if (reading) { const lh = base.r * sc * f * 1.35; lastHead = textAt(String(reading.v).trim(), '400', base.r * sc * f, hexA(d.text, .75), y, lh, reading, ah); y += lh; }
+  if (head) { const lh = base.h * sc * f * 1.25; lastHead = textAt(String(head.v).trim(), '700', base.h * sc * f, d.text, y, lh, head, ah); y += lh; }
+  for (const it of subs) { const lh = base.s * sc * f * 1.5; lastHead = textAt(String(it.v).trim(), it.t === 'title' ? '700' : '400', base.s * sc * f, it.t === 'title' || it.t === 'company' ? d.accent : hexA(d.text, .85), y, lh, it, ah); y += lh; }
+  if (divH && lastHead) {
+    const lw = 16, pos = head ? posOf(head.x, ah) : A2P(ah); const lx = box.x + (box.w - lw) * pos / 100;
+    ctx.strokeStyle = d.accent; ctx.lineWidth = P(.3); ctx.beginPath(); ctx.moveTo(P(lx), P(y + 1.2)); ctx.lineTo(P(lx + lw), P(y + 1.2)); ctx.stroke(); y += divH;
+  }
   y = spread ? box.y + box.h - m.bot : y + m.gap;
   const cs = base.c * sc * f, clh = cs * 1.55;
   for (const it of contacts) {
@@ -329,18 +382,25 @@ function renderCard(canvas, side, key, ppmm, opt = {}, ims = {}) {
       const avail = box.w - labW;
       while (vw > avail && size > cs * 0.72) { size *= 0.97; ctx.font = font('400', size); vw = ctx.measureText(ln).width / ppmm; }
       const total = labW + vw;
-      const x0 = align === 'center' ? box.x + (box.w - total) / 2 : box.x;
+      const x0 = PX(posOf(it.x, ac), total, box.w);
       const cy = y + clh / 2;
       if (li === 0 && lab) {
         if (lab.icon) drawIcon(ctx, lab.icon, P(x0), P(cy), P(cs * 1.0), lblColor);
         else { ctx.font = font(lw8, cs); ctx.fillStyle = lblColor; ctx.textBaseline = 'middle'; ctx.fillText(labTxt, P(x0), P(cy)); }
       }
       ctx.font = font('400', size); ctx.fillStyle = d.text; ctx.textBaseline = 'middle'; ctx.fillText(ln, P(x0 + labW), P(cy));
+      rep.text.push({ x: x0, y: y + clh * .15, w: total, h: clh * .7 });
       if (vw > avail + 0.05) { rep.warn.push(T.wOverflow(sideName, typeName(it))); rep.marks.push({ x: x0, y, w: total, h: clh }); }
       y += clh;
     });
   }
-  if (groupQR) { const q2 = qs * f; const qx = align === 'center' ? box.x + (box.w - q2) / 2 : box.x; drawQR(ctx, side.qr.url.trim(), P(qx), P(y + (cLines ? 1.6 : 0)), P(q2)); if (q2 < 14.5) rep.warn.push(T.wQr(sideName, Math.round(q2))); }
+  /* QR (free position inside the safe area) */
+  if (hasQR) {
+    const q = Math.max(15, Math.min(+side.qr.size || 15, qrMax(key)));
+    const qx = b + sf + (W - 2 * sf - q) * (side.qr.x / 100), qy = b + sf + (H - 2 * sf - q) * (side.qr.y / 100);
+    drawQR(ctx, side.qr.url.trim(), P(qx), P(qy), P(q));
+    if (rep.text.some(r => r.x < qx + q && r.x + r.w > qx && r.y < qy + q && r.y + r.h > qy)) { rep.warn.push(T.wQrOverlap(sideName)); rep.marks.push({ x: qx, y: qy, w: q, h: q }); }
+  }
   return finish();
 
   function finish() {
@@ -478,18 +538,6 @@ function colorRow(sideKey, path, cur) {
 function get(o, path) { return path.split('.').reduce((a, k) => a == null ? a : a[k], o); }
 function set(o, path, v) { const ks = path.split('.'); const last = ks.pop(); const t = ks.reduce((a, k) => a[k], o); t[last] = v; }
 
-function imgBlock(sideKey, side, k) {
-  const im = side[k] || {};
-  let extra = '';
-  if (k === 'logo') extra = `<label>${T.logoPos}</label>${seg('logo.pos', [['group', T.posGroup], ['corner', T.posCorner]], im.pos, sideKey, false)}<label>${T.size} <span class="v">${im.size}mm</span></label><input type="range" min="5" max="20" step="0.5" data-side="${sideKey}" data-bind="logo.size" value="${im.size}">`;
-  if (k === 'photo') extra = `<label>${T.shape}</label>${seg('photo.shape', [['square', T.shSquare], ['round', T.shRound], ['circle', T.shCircle]], im.shape, sideKey, false)}<label>${T.size} <span class="v">${im.size}mm</span></label><input type="range" min="10" max="30" step="0.5" data-side="${sideKey}" data-bind="photo.size" value="${im.size}">`;
-  if (k === 'bgi') extra = `<label>${T.zoom} <span class="v">${im.zoom}%</span></label><input type="range" min="100" max="250" data-side="${sideKey}" data-bind="bgi.zoom" value="${im.zoom}"><label>${T.moveX}</label><input type="range" min="0" max="100" data-side="${sideKey}" data-bind="bgi.x" value="${im.x}"><label>${T.moveY}</label><input type="range" min="0" max="100" data-side="${sideKey}" data-bind="bgi.y" value="${im.y}"><label>${T.overlay}</label>${seg('bgi.ov', [['none', T.ovNone], ['dark', T.ovDark], ['light', T.ovLight]], im.ov, sideKey, false)}<label>${T.ovAmount} <span class="v">${im.ova}%</span></label><input type="range" min="0" max="80" data-side="${sideKey}" data-bind="bgi.ova" value="${im.ova}">`;
-  const title = { logo: T.logo, photo: T.photo, bgi: T.bgImg }[k];
-  return `<div class="imgb"><div class="imgh"><b>${title}</b>${im.src ? `<img src="${im.src}" alt="">` : ''}
-    <label class="btn line small">${T.upload}<input type="file" accept="image/*" data-side="${sideKey}" data-upload="${k}" hidden></label>
-    ${im.src ? `<button type="button" class="btn line small" data-side="${sideKey}" data-act="rmimg" data-k="${k}">${T.remove}</button>` : ''}</div>
-    <p class="note">${T.imgNote}</p>${im.src ? `<div class="sub">${extra}</div>` : ''}</div>`;
-}
 function itemsBlock(sideKey, side) {
   const isLang = sideKey === 'back' && S.backType === 'lang';
   const front = S.front.items;
@@ -508,22 +556,41 @@ function itemsBlock(sideKey, side) {
       <div class="ia"><button type="button" class="ic" data-side="${sideKey}" data-act="up" data-id="${it.id}" aria-label="${T.up}" ${idx === 0 ? 'disabled' : ''}>▲</button><button type="button" class="ic" data-side="${sideKey}" data-act="down" data-id="${it.id}" aria-label="${T.down}" ${idx === side.items.length - 1 ? 'disabled' : ''}>▼</button>${canDup ? `<button type="button" class="ic plus" data-side="${sideKey}" data-act="dup" data-id="${it.id}" title="${T.addMore}" aria-label="${T.addMore}">＋</button>` : ''}${it.dup || it.t === 'custom' ? `<button type="button" class="ic" data-side="${sideKey}" data-act="del" data-id="${it.id}" aria-label="${T.del}">✕</button>` : ''}</div>
     </div>`;
   }).join('');
-  return `<section class="card"><h2>${T.items}</h2><p class="hint">${T.itemsHint}</p>
+  return `<section class="card"><div class="ch"><h2>${T.items}</h2><button type="button" class="btn line small" data-act="resetSide" data-side="${sideKey}">${sideKey === 'front' ? T.resetFront : T.resetBack}</button></div><p class="hint">${T.itemsHint}</p>
     ${isLang && side.lang.startsWith('zh') ? `<p class="hint">${T.zhNote}</p>` : ''}
     <label>${T.kind}</label>${seg('kind', [['person', T.kindPerson], ['shop', T.kindShop], ['none', T.kindNone]], side.kind, sideKey, false)}
     <div class="items">${rows}</div><button type="button" class="btn line" data-side="${sideKey}" data-act="addCustom">${T.addCustom}</button></section>`;
+}
+let layOpen = false;
+function layoutBlock(sideKey, side, lk) {
+  const d = side.d; const lay = d.layout[lk];
+  const ah = d.ah || (lay === 'center' ? 'center' : 'left'), ac = d.ac || (lay === 'center' ? 'center' : 'left');
+  const a2p = a => a === 'center' ? 50 : a === 'right' ? 100 : 0;
+  const pv = (v, a) => (v === undefined || v === null || v === '') ? a2p(a) : +v;
+  const rows = [];
+  for (const it of side.items) if (it.on) rows.push([it.id, typeName(it) + (String(it.v).trim() ? ' · ' + String(it.v).trim().split('\n')[0].slice(0, 18) : ''), pv(it.x, HEAD_TYPES.includes(it.t) ? ah : ac), 'item']);
+  const sl = r => r[3] === 'item'
+    ? `<div class="lrow"><span>${esc(r[1])}</span><input type="range" min="0" max="100" data-side="${sideKey}" data-item="${r[0]}" data-ib="x" value="${r[2]}" aria-label="${esc(r[1])}"></div>`
+    : `<div class="lrow"><span>${esc(r[1])}</span><input type="range" min="0" max="100" data-side="${sideKey}" data-bind="${r[0]}" value="${r[2]}" aria-label="${esc(r[1])}"></div>`;
+  return `<details class="lay" ${layOpen ? 'open' : ''}><summary>${T.layout}</summary>
+    <label class="chk"><input type="checkbox" data-side="${sideKey}" data-act2="split" ${lay === 'split' ? 'checked' : ''}> ${T.lSplit}</label>
+    <label>${T.vmode}</label>${seg('d.vm', [['spread', T.vmSpread], ['compact', T.vmCompact]], d.vm || (lay === 'center' ? 'compact' : 'spread'), sideKey, false)}
+    <label>${T.linePos}</label><p class="hint">${T.linePosHint}</p>
+    <div class="allpos">${T.allTo} <button type="button" class="btn line small" data-side="${sideKey}" data-act="allpos" data-val="0">${T.aLeft}</button><button type="button" class="btn line small" data-side="${sideKey}" data-act="allpos" data-val="50">${T.aCenter}</button><button type="button" class="btn line small" data-side="${sideKey}" data-act="allpos" data-val="100">${T.aRight}</button></div>
+    <div class="lrows">${rows.map(sl).join('')}</div></details>`;
 }
 function decoBlock(sideKey, side) {
   const d = side.d; const o = orientOf(sideKey); const lk = o === 'h' ? 'h' : 'v';
   const isCoupon = !!side.coupon;
   return `<section class="card" data-col="c"><h2>${T.deco}</h2>
-    <label>${T.bg}</label>${seg('d.bg.style', [['solid', T.bgSolid], ['band', T.bgBand], ['dots', T.bgDots], ['lines', T.bgLines], ['image', T.bgImage]], d.bg.style, sideKey)}
-    ${d.bg.style === 'image' ? imgBlock(sideKey, side, 'bgi') : ''}
+    <label>${T.bg}</label>${seg('d.bg.style', [['solid', T.bgSolid], ['band', T.bgBand], ['leftbar', T.bgLeftbar], ['bottom', T.bgBottom], ['diag', T.bgDiag], ['circle', T.bgCircle], ['dots', T.bgDots], ['lines', T.bgLines], ['pattern', T.bgPattern]], d.bg.style, sideKey)}
+    ${d.bg.style === 'pattern' ? `<label>${T.patternArt}</label><select data-side="${sideKey}" data-act="patArt">${Object.keys(ART).filter(k => !k.startsWith('scene_')).map(k => `<option value="${k}" ${k === d.bg.art ? 'selected' : ''}>${esc(k.startsWith('icon_') ? catName(CATS.find(c => 'icon_' + c.id === k) || CATS[0]) : T.artDecos + ' · ' + k.slice(5))}</option>`).join('')}</select>` : ''}
     <label>${T.bgColor}</label>${colorRow(sideKey, 'd.bg.color', d.bg.color)}
     <label>${T.accent}</label>${colorRow(sideKey, 'd.accent', d.accent)}
     <label>${T.textColor}</label>${colorRow(sideKey, 'd.text', d.text)}
     <label>${T.border}</label>${seg('d.border', [['none', T.bNone], ['line', T.bLine], ['double', T.bDouble], ['corner', T.bCorner]], d.border, sideKey, false)}
-    ${isCoupon ? '' : `<label>${T.layout}</label>${seg('d.layout.' + lk, [['left', T.lLeft], ['center', T.lCenter], ['split', T.lSplit]], d.layout[lk], sideKey, false)}`}
+    ${isCoupon ? '' : layoutBlock(sideKey, side, lk)}
+    ${isCoupon ? '' : `<label class="chk"><input type="checkbox" data-side="${sideKey}" data-bind="d.div" ${d.div ? 'checked' : ''}> ${T.divider}</label>`}
     <label>${T.font}</label>${seg('d.font', [['sans', T.fSans], ['serif', T.fSerif], ['round', T.fRound], ['classic', T.fClassic]], d.font, sideKey, false)}
     <label>${T.fontScale} <span class="v">${d.scale}%</span></label><input type="range" min="80" max="125" data-side="${sideKey}" data-bind="d.scale" value="${d.scale}">
     ${isCoupon ? '' : `<label>${T.labelStyle}</label>${seg('d.ls', [['abbr', T.lsAbbr], ['word', T.lsWord], ['en', T.lsEn], ['enUp', T.lsEnUp], ['icon', T.lsIcon], ['none', T.lsNone]], d.ls, sideKey)}
@@ -532,26 +599,89 @@ function decoBlock(sideKey, side) {
     <label class="chk"><input type="checkbox" data-side="${sideKey}" data-bind="d.la" ${d.la ? 'checked' : ''}> ${T.labelAccent}</label>`}
   </section>`;
 }
-function mediaBlock(sideKey, side) {
-  return `<section class="card" data-col="b"><h2>${T.images}</h2>${imgBlock(sideKey, side, 'logo')}${imgBlock(sideKey, side, 'photo')}</section>
-  <section class="card" data-col="b"><h2>${T.qr}</h2><label class="chk"><input type="checkbox" data-side="${sideKey}" data-bind="qr.on" data-rebuild="1" ${side.qr.on ? 'checked' : ''}> ${T.qrOn}</label>
-  ${side.qr.on ? `<label>${T.qrUrl}</label><input type="url" data-side="${sideKey}" data-bind="qr.url" value="${esc(side.qr.url)}" placeholder="${esc(T.qrPh)}"><label>${T.size} <span class="v">${side.qr.size}mm</span></label><input type="range" min="10" max="30" step="0.5" data-side="${sideKey}" data-bind="qr.size" value="${side.qr.size}"><p class="hint">${T.qrNote}</p>` : ''}</section>`;
+function layersBlock(sideKey, side) {
+  const rows = (side.layers || []).map((l, i) => {
+    const mx = maxLayerSize(l, sideKey); const nm = l.kind === 'art' ? T.layerArt : T.layerUp;
+    const thumb = l.kind === 'art' ? artURL(l.art) : l.src;
+    const rg = (k, min, max, step, unit, label) => `<label>${label} <span class="v">${Math.round(l[k] * 10) / 10}${unit}</span></label><input type="range" min="${min}" max="${max}" step="${step}" data-side="${sideKey}" data-bind="layers.${i}.${k}" data-unit="${unit}" value="${l[k]}">`;
+    return `<div class="layer"><div class="imgh"><img src="${thumb}" alt=""><b>${nm} ${i + 1}</b>
+      <button type="button" class="btn line small" data-side="${sideKey}" data-act="fill" data-i="${i}">${T.fill}</button>
+      ${i < side.layers.length - 1 ? `<button type="button" class="btn line small" data-side="${sideKey}" data-act="toFront" data-i="${i}">${T.toFront}</button>` : ''}
+      <button type="button" class="btn line small" data-side="${sideKey}" data-act="rmLayer" data-i="${i}">${T.remove}</button></div>
+      <div class="sub">${rg('x', 0, 100, 0.5, '%', T.posX)}${rg('y', 0, 100, 0.5, '%', T.posY)}${rg('size', 6, mx, 0.5, 'mm', T.size)}${rg('fade', 0, 90, 1, '%', T.fade)}
+      ${l.kind === 'art' ? `<label>${T.tint}</label>${seg(`layers.${i}.tint`, [['accent', T.tAccent], ['text', T.tText], ['white', T.tWhite], ['black', T.tBlack]], l.tint, sideKey, false)}` : ''}</div></div>`;
+  }).join('');
+  const full = (side.layers || []).length >= 6;
+  return `<section class="card" data-col="b"><h2>${T.images}</h2><p class="hint">${T.imgHint}</p><p class="note">${T.imgRec}</p>
+    <div class="addrow">${full ? `<p class="hint">${T.maxLayers}</p>` : `<label class="btn line small">${T.addUpload}<input type="file" accept="image/*" data-side="${sideKey}" data-upload="layer" hidden></label><button type="button" class="btn line small" data-side="${sideKey}" data-act="addArt">${T.addArt}</button>`}</div>
+    ${rows}</section>`;
 }
-function frontPanel() {
+function qrBlock(sideKey, side) {
+  const q = side.qr; const mx = qrMax(sideKey);
+  return `<section class="card" data-col="b"><h2>${T.qr}</h2><label class="chk"><input type="checkbox" data-side="${sideKey}" data-bind="qr.on" data-rebuild="1" ${q.on ? 'checked' : ''}> ${T.qrOn}</label>
+  ${q.on ? `<label>${T.qrUrl}</label><input type="url" data-side="${sideKey}" data-bind="qr.url" value="${esc(q.url)}" placeholder="${esc(T.qrPh)}">
+    <label>${T.posX} <span class="v">${q.x}%</span></label><input type="range" min="0" max="100" step="0.5" data-side="${sideKey}" data-bind="qr.x" data-unit="%" value="${q.x}">
+    <label>${T.posY} <span class="v">${q.y}%</span></label><input type="range" min="0" max="100" step="0.5" data-side="${sideKey}" data-bind="qr.y" data-unit="%" value="${q.y}">
+    <label>${T.size} <span class="v">${Math.min(q.size, mx)}mm</span></label><input type="range" min="15" max="${mx}" step="0.5" data-side="${sideKey}" data-bind="qr.size" data-unit="mm" value="${Math.min(q.size, mx)}">
+    <p class="hint">${T.qrNote}</p>` : ''}</section>`;
+}
+function catName(c) { return c[APP] || c.ko; }
+function designBlock(sideKey, side) {
+  const [cur, tpl] = String(side.d.preset || 'basic:clean').split(':'); const c = CATS.find(x => x.id === cur) || CATS[0];
+  return `<section class="card"><h2>${T.design}</h2><p class="hint">${T.designPick}</p><div class="cats">` +
+    CATS.map(x => `<button type="button" class="cat" data-side="${sideKey}" data-act="cat" data-cat="${x.id}" aria-pressed="${x.id === cur}">${x.id === 'basic' ? '' : `<img src="${artURL('icon_' + x.id)}" alt="">`}${esc(catName(x))}</button>`).join('') +
+    `</div><p class="note">${T.designNow}: ${esc(catName(c))} · ${esc(T.tplNames[tpl] || '')}</p></section>`;
+}
+function sizeBlock() {
   const f = S.front; const sz = sizeById(S.sizeId);
-  return `<section class="card"><h2>${T.design}</h2><p class="hint">${T.designHint}</p><div class="presets">` +
-    L.presets.map(p => `<button type="button" class="pre" data-act="preset" data-id="${p.id}" aria-pressed="${f.d.preset === p.id}"><i style="background:${p.bg.color};border-color:${p.accent}"><b style="background:${p.accent}"></b></i>${esc(p.n)}</button>`).join('') +
-    `</div></section>
-    <section class="card"><h2>${T.sizeTitle}</h2>${seg('orient', [['h', T.horiz], ['v', T.vert]], f.orient, 'front')}
+  return `<section class="card"><h2>${T.sizeTitle}</h2>${seg('orient', [['h', T.horiz], ['v', T.vert]], f.orient, 'front')}
     <label>${T.sizeSel}</label><select data-act="size">${L.sizes.map(s => `<option value="${s.id}" ${s.id === S.sizeId ? 'selected' : ''}>${esc(s.n)}</option>`).join('')}</select>
     ${sz.id === 'custom' ? `<div class="two"><div><label>${T.wmm}</label><input type="number" min="40" max="120" step="0.1" data-gbind="w" value="${S.w}"></div><div><label>${T.hmm}</label><input type="number" min="25" max="120" step="0.1" data-gbind="h" value="${S.h}"></div></div>` : ''}
     <div class="two"><div><label>${T.bleed}</label><input type="number" min="0" max="5" step="0.5" data-gbind="bleed" value="${S.bleed}"></div><div><label>${T.safe}</label><input type="number" min="0" max="8" step="0.5" data-gbind="safe" value="${S.safe}"></div></div>
-    <p class="hint">${T.sizeNote}</p></section>` + itemsBlock('front', f) + decoBlock('front', f) + mediaBlock('front', f);
+    <p class="hint">${T.sizeNote}</p></section>`;
+}
+function frontPanel() {
+  const f = S.front;
+  return designBlock('front', f) + sizeBlock() + itemsBlock('front', f) + decoBlock('front', f) + layersBlock('front', f) + qrBlock('front', f);
+}
+/* ---------- pickers ---------- */
+function sampleSide(side) {
+  const s = clone(side);
+  s.items.forEach(i => { if (i.on && !String(i.v).trim()) { const ph = (L.types[i.t] || ['', ''])[1]; i.v = ph.replace(/^(예|例)\s*[:：]\s*/, ''); } });
+  return s;
+}
+function closePicker() { const p = $('#picker'); if (p) p.remove(); }
+function pickerShell(title, inner) {
+  closePicker();
+  const p = document.createElement('div'); p.id = 'picker'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-modal', 'true');
+  p.innerHTML = `<div class="pbox"><div class="ph"><h3>${esc(title)}</h3><button type="button" class="btn line small" data-act="closePicker">${T.close}</button></div><div class="pbody">${inner}</div></div>`;
+  app.appendChild(p); return p;
+}
+async function openDesignPicker(sideKey, cat) {
+  const side = getSide(sideKey); const tpls = cat === 'basic' ? TPLS.basic : TPLS.cat; const c = CATS.find(x => x.id === cat);
+  const p = pickerShell(T.designPickTitle(catName(c)), `<div class="dgrid">` + tpls.map(t => `<button type="button" class="dpick" data-act="pickDesign" data-side="${sideKey}" data-cat="${cat}" data-tpl="${t}"><canvas></canvas><span>${esc(T.tplNames[t])}</span></button>`).join('') + `</div>`);
+  const { W, H } = dims(sideKey); const b = +S.bleed || 0;
+  for (const btn of p.querySelectorAll('.dpick')) {
+    const tmp = sampleSide(side); applyDesign(tmp, sideKey, cat, btn.dataset.tpl);
+    const ims = await prepare(tmp); if (!document.body.contains(btn)) return;
+    const cv = btn.querySelector('canvas'); const cssW = Math.min(300, btn.clientWidth - 16 || 260) * ((W + 2 * b) < (H + 2 * b) ? .6 : 1);
+    renderCard(cv, tmp, sideKey, cssW / (W + 2 * b) * Math.min(2, devicePixelRatio || 1), {}, ims); cv.style.width = cssW + 'px';
+  }
+}
+function openArtPicker(sideKey) {
+  const keys = Object.keys(ART);
+  const grp = (pre, title) => `<h4>${title}</h4><div class="agrid">` + keys.filter(k => k.startsWith(pre)).map(k => `<button type="button" class="apick" data-act="pickArt" data-side="${sideKey}" data-art="${k}"><img src="${artURL(k)}" alt="" loading="lazy"></button>`).join('') + `</div>`;
+  pickerShell(T.artTitle, grp('icon_', T.artIcons) + grp('scene_', T.artScenes) + grp('deco_', T.artDecos));
+}
+function placeLayer(l, key, cx, cy) {
+  const { W, H } = dims(key); const b = +S.bleed || 0; const [w, h] = layerWH(l); const TW = W + 2 * b, TH = H + 2 * b;
+  const left = b + cx * W - w / 2, top = b + cy * H - h / 2;
+  l.x = TW - w ? Math.max(0, Math.min(100, Math.round(left / (TW - w) * 1000) / 10)) : 50; l.y = TH - h ? Math.max(0, Math.min(100, Math.round(top / (TH - h) * 1000) / 10)) : 50;
 }
 function couponBlock(side) {
   const c = side.coupon; const k = 'back';
   const inp = (key, ph) => `<input type="text" data-side="${k}" data-bind="coupon.${key}" value="${esc(c[key])}" placeholder="${esc(ph)}">`;
-  return `<section class="card"><h2>${T.coupon}</h2><label>${T.cType}</label>${seg('coupon.type', [['stamp', T.cStamp], ['discount', T.cDiscount]], c.type, k)}
+  return `<section class="card"><div class="ch"><h2>${T.coupon}</h2><button type="button" class="btn line small" data-act="resetSide" data-side="back">${T.resetBack}</button></div><label>${T.cType}</label>${seg('coupon.type', [['stamp', T.cStamp], ['discount', T.cDiscount]], c.type, k)}
     <label>${T.cTitle}</label>${inp('title', T.phTitle)}
     ${c.type === 'stamp' ? `<label>${T.cCount} <span class="v">${c.count}</span></label><input type="range" min="3" max="20" data-side="${k}" data-bind="coupon.count" value="${c.count}">
       <label>${T.cShape}</label>${seg('coupon.shape', [['circle', T.csCircle], ['square', T.csSquare], ['heart', T.csHeart]], c.shape, k, false)}
@@ -574,9 +704,9 @@ function backPanel() {
     ${S.backOrientMode === 'own' ? seg('backOrient', [['h', T.horiz], ['v', T.vert]], S.backOrient, 'g') : ''}</section>`;
   if (S.backType === 'lang') {
     h += `<section class="card"><h2>${T.backLangSel}</h2><select data-act="blang">${L.backLangs.map(l => `<option value="${l}" ${l === S.backLang ? 'selected' : ''}>${T.langName[l]}</option>`).join('')}</select>
-      <button type="button" class="btn line small" data-act="refront">${T.resetFromFront}</button></section>` + itemsBlock('back', side) + decoBlock('back', side) + mediaBlock('back', side);
-  } else if (S.backType === 'free') h += itemsBlock('back', side) + decoBlock('back', side) + mediaBlock('back', side);
-  else h += couponBlock(side) + decoBlock('back', side);
+      <button type="button" class="btn line small" data-act="refront">${T.resetFromFront}</button></section>` + designBlock('back', side) + itemsBlock('back', side) + decoBlock('back', side) + layersBlock('back', side) + qrBlock('back', side);
+  } else if (S.backType === 'free') h += designBlock('back', side) + itemsBlock('back', side) + decoBlock('back', side) + layersBlock('back', side) + qrBlock('back', side);
+  else h += couponBlock(side) + decoBlock('back', side) + layersBlock('back', side);
   return h;
 }
 function savePanel() {
@@ -593,9 +723,11 @@ function savePanel() {
 }
 function build() {
   const st = S.step;
+  document.body.dataset.step = st;
   $('#steps').innerHTML = [['front', T.stepFront], ['back', T.stepBack], ['save', T.stepSave]].map(([k, n]) => `<button type="button" data-act="step" data-val="${k}" aria-current="${st === k ? 'step' : 'false'}">${n}</button>`).join('');
   $('#panel').innerHTML = st === 'front' ? frontPanel() : st === 'back' ? backPanel() : savePanel();
-  $('#panel').insertAdjacentHTML('beforeend', `<div class="navb">${st !== 'front' ? `<button type="button" class="btn line" data-act="step" data-val="${st === 'save' ? 'back' : 'front'}">${T.prev}</button>` : '<span></span>'}${st !== 'save' ? `<button type="button" class="btn" data-act="step" data-val="${st === 'front' ? 'back' : 'save'}">${T.next}</button>` : ''}</div>`);
+  $('#hact').innerHTML = (st !== 'front' ? `<button type="button" class="btn line" data-act="step" data-val="${st === 'save' ? 'back' : 'front'}">${T.prevArrow}</button>` : '') +
+    (st === 'front' ? `<button type="button" class="btn" data-act="step" data-val="back">${T.nextBack}</button>` : st === 'back' ? `<button type="button" class="btn" data-act="step" data-val="save">${T.nextSave}</button>` : `<button type="button" class="btn dark" data-act="pdf">${T.savePdf}</button>`);
   const pb = $('#panelB'), pc = $('#panelC'); pb.innerHTML = ''; pc.innerHTML = '';
   const mode = layoutMode();
   if (mode !== 'mobile') {
@@ -649,7 +781,7 @@ function modal(title, body, buttons) {
 function hasBackContent() {
   const s = backSide(false); if (!s) return false;
   if (s.coupon) { const c = s.coupon; return !!(c.title + c.reward + c.period + c.terms + c.disc + c.lastText + c.nameLabel).trim(); }
-  return s.items.some(i => i.v.trim()) || !!(s.logo.src || s.photo.src || s.bgi.src);
+  return s.items.some(i => i.v.trim()) || (s.layers || []).some(l => l.kind === 'upload');
 }
 
 app.addEventListener('click', async e => {
@@ -658,16 +790,27 @@ app.addEventListener('click', async e => {
   if (b.dataset.set) {
     const v = b.dataset.val; const key = b.dataset.side;
     if (key === 'g') S[b.dataset.set] = v; else if (b.dataset.set === 'orient') S.front.orient = v; else set(getSide(key), b.dataset.set, v);
+    if (b.dataset.set === 'orient' || b.dataset.set === 'backOrient' || b.dataset.set === 'backOrientMode') relayDesign();
+    if (b.dataset.set === 'd.bg.style' && v === 'pattern') { const dd = getSide(key).d; if (!dd.bg.art) dd.bg.art = 'icon_' + ((dd.preset || '').split(':')[0] === 'basic' ? 'office' : (dd.preset || 'office').split(':')[0]); }
+    if (b.dataset.set.startsWith('d.layout.')) { const dd = getSide(key).d; const c = v === 'center'; dd.ah = dd.ac = c ? 'center' : 'left'; dd.vm = c ? 'compact' : 'spread'; }
     persist(); if (b.dataset.rebuild || key === 'g' || b.dataset.set === 'orient') build(); else { b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); redraw(); }
     return;
   }
   if (!act) return;
   const side = b.dataset.side ? getSide(b.dataset.side) : null;
   if (act === 'step') { S.step = b.dataset.val; persist(); build(); window.scrollTo({ top: 0, behavior: 'smooth' }); app.querySelectorAll('.wrap>*').forEach(c => c.scrollTop = 0); }
-  else if (act === 'preset') {
-    const p = L.presets.find(x => x.id === b.dataset.id); const f = S.front; f.d = designFrom(p); f.kind = p.kind;
-    persist(); build();
-  } else if (act === 'up' || act === 'down') {
+  else if (act === 'cat') openDesignPicker(b.dataset.side, b.dataset.cat);
+  else if (act === 'pickDesign') { applyDesign(side, b.dataset.side, b.dataset.cat, b.dataset.tpl); closePicker(); persist(); build(); }
+  else if (act === 'closePicker') closePicker();
+  else if (act === 'addArt') openArtPicker(b.dataset.side);
+  else if (act === 'pickArt') {
+    if (side.layers.length >= 6) { toast(T.maxLayers); return; }
+    const k = b.dataset.art; const l = { id: uid(), kind: 'art', art: k, ar: ART[k] || 1, size: k.startsWith('scene_') ? 26 : 14, x: 50, y: 50, fade: 0, tint: 'accent' };
+    placeLayer(l, b.dataset.side, .78, .32); side.layers.push(l); closePicker(); persist(); build();
+  }
+  else if (act === 'fill') { const l = side.layers[+b.dataset.i]; l.size = maxLayerSize(l, b.dataset.side); l.x = 50; l.y = 50; persist(); build(); }
+  else if (act === 'rmLayer') { side.layers.splice(+b.dataset.i, 1); persist(); build(); }
+  else if (act === 'toFront') { const [l] = side.layers.splice(+b.dataset.i, 1); side.layers.push(l); persist(); build(); } else if (act === 'up' || act === 'down') {
     const i = side.items.findIndex(x => x.id === b.dataset.id); const j = act === 'up' ? i - 1 : i + 1;
     if (j >= 0 && j < side.items.length) { [side.items[i], side.items[j]] = [side.items[j], side.items[i]]; persist(); build(); }
   } else if (act === 'dup') {
@@ -675,7 +818,6 @@ app.addEventListener('click', async e => {
     side.items.splice(i + 1, 0, { id: uid(), t: src.t, v: '', on: true, lb: '', cn: '', cs: true, dup: true }); persist(); build();
   } else if (act === 'del') { side.items = side.items.filter(x => x.id !== b.dataset.id); persist(); build(); }
   else if (act === 'addCustom') { side.items.push({ id: uid(), t: 'custom', v: '', on: true, lb: '', cn: '', cs: true }); persist(); build(); }
-  else if (act === 'rmimg') { side[b.dataset.k].src = ''; side[b.dataset.k].w = side[b.dataset.k].h = 0; if (b.dataset.k === 'bgi') side.d.bg.style = 'solid'; persist(); build(); }
   else if (act === 'btype') {
     const v = b.dataset.val;
     if (v === 'none' && S.backType !== 'none' && hasBackContent()) {
@@ -684,16 +826,29 @@ app.addEventListener('click', async e => {
       if (r === 'del') { if (S.backType === 'lang') delete S.backs.lang[S.backLang]; else S.backs[S.backType] = null; }
     }
     S.backType = v; persist(); build();
-  } else if (act === 'refront') { const s = backSide(); const f = S.front; s.d = clone(f.d); s.kind = f.kind; s.logo = clone(f.logo); s.photo = clone(f.photo); s.bgi = clone(f.bgi); s.qr = clone(f.qr); persist(); build(); }
+  } else if (act === 'refront') { const s = backSide(); const f = S.front; s.d = clone(f.d); s.kind = f.kind; s.layers = clone(f.layers); s.qr = clone(f.qr); persist(); build(); }
   else if (act === 'png') { b.disabled = true; try { await exportPNG(b.dataset.k); toast(T.saved); } finally { b.disabled = false; } }
   else if (act === 'pdf') { b.disabled = true; try { await exportPDF(); toast(T.saved); } finally { b.disabled = false; } }
-  else if (act === 'resetAll') { const r = await modal(T.resetAll, T.resetAsk, [[T.resetYes, true, 'dark'], [T.cancel, false, 'line']]); if (r) { S = newState(); persist(); build(); } }
+  else if (act === 'allpos') { const v = +b.dataset.val; side.items.forEach(i => i.x = v); persist(); build(); }
+  else if (act === 'resetSide') {
+    const front = b.dataset.side === 'front';
+    const r = await modal(front ? T.resetFront : T.resetBack, front ? T.resetFrontAsk : T.resetBackAsk, [[T.resetConfirm, true, 'dark'], [T.cancel, false, 'line']]);
+    if (!r) return;
+    if (front) { const f = S.front; f.items = makeItems(L.frontItems, L.frontOn); f.layers = f.layers.filter(l => l.fromDesign); f.qr.url = ''; f.qr.on = false; }
+    else if (S.backType === 'lang') { const old = backSide(); const n = langBackFromFront(S.backLang); n.d = old.d; S.backs.lang[S.backLang] = n; }
+    else if (S.backType === 'free') { const old = backSide(); const n = freeBack(); n.d = old.d; S.backs.free = n; }
+    else if (S.backType === 'coupon') { const bs = backSide(); const c = bs.coupon; Object.assign(c, { title: '', reward: '', period: '', terms: '', nameLabel: '', disc: '', lastText: '' }); bs.layers = []; }
+    persist(); build();
+  }
+  else if (act === 'resetAll') { const r = await modal(T.resetAll, T.resetAsk, [[T.resetYes, true, 'dark'], [T.cancel, false, 'line']]); if (r) { S = newState(); applyDesign(S.front, 'front', 'basic', 'clean'); persist(); build(); } }
 });
 app.addEventListener('input', e => {
   const t = e.target;
+  if (t.dataset.act2 === 'split') { const side = getSide(t.dataset.side); const lk = orientOf(t.dataset.side) === 'h' ? 'h' : 'v'; side.d.layout[lk] = t.checked ? 'split' : 'left'; persist(); build(); return; }
   if (t.dataset.item) {
     const side = getSide(t.dataset.side); const it = side.items.find(x => x.id === t.dataset.item); if (!it) return;
-    const k = t.dataset.ib; it[k] = t.type === 'checkbox' ? t.checked : t.value;
+    const k = t.dataset.ib; it[k] = t.type === 'checkbox' ? t.checked : t.type === 'range' ? +t.value : t.value;
+    if (k === 'on') { persist(); build(); return; }
     if (k === 'on') t.closest('.item').classList.toggle('on', t.checked);
     if (k === 'cn') { const h = t.closest('.item').querySelector('.it'); if (h) h.textContent = t.value || L.types.custom[0]; }
     if (t.tagName === 'TEXTAREA') autoGrow(t);
@@ -703,7 +858,7 @@ app.addEventListener('input', e => {
     const side = getSide(t.dataset.side); let v = t.type === 'checkbox' ? t.checked : t.type === 'range' || t.type === 'number' ? +t.value : t.value;
     set(side, t.dataset.bind, v);
     const sp = t.previousElementSibling && t.previousElementSibling.querySelector && t.previousElementSibling.querySelector('.v');
-    if (sp && t.type === 'range') sp.textContent = v + (t.dataset.bind === 'd.scale' || t.dataset.bind.startsWith('bgi.zoom') || t.dataset.bind === 'bgi.ova' ? '%' : t.dataset.bind === 'coupon.count' ? '' : 'mm');
+    if (sp && t.type === 'range') sp.textContent = v + (t.dataset.unit !== undefined ? t.dataset.unit : t.dataset.bind === 'd.scale' ? '%' : t.dataset.bind === 'coupon.count' ? '' : 'mm');
     if (t.type === 'color') t.parentElement.querySelectorAll('.dot').forEach(x => x.setAttribute('aria-pressed', 'false'));
     persist(); if (t.dataset.rebuild) build(); else redraw(); return;
   }
@@ -713,19 +868,22 @@ app.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.act === 'size') { const s = sizeById(t.value); S.sizeId = s.id; if (s.id !== 'custom') { S.w = s.w; S.h = s.h; } persist(); build(); }
   else if (t.dataset.act === 'blang') { S.backLang = t.value; persist(); build(); }
+  else if (t.dataset.act === 'patArt') { getSide(t.dataset.side).d.bg.art = t.value; persist(); redraw(); }
   else if (t.dataset.upload && t.files && t.files[0]) {
-    const side = getSide(t.dataset.side); const k = t.dataset.upload;
-    try { const r = await fileToData(t.files[0], k); Object.assign(side[k], r); if (k === 'bgi') side.d.bg.style = 'image'; persist(); build(); } catch (err) { toast('⚠️'); }
+    const side = getSide(t.dataset.side);
+    if (side.layers.length >= 6) { toast(T.maxLayers); return; }
+    try { const r = await fileToData(t.files[0]); const l = { id: uid(), kind: 'upload', src: r.src, w: r.w, h: r.h, ar: r.w / r.h, size: 16, x: 50, y: 50, fade: 0, tint: 'none' }; placeLayer(l, t.dataset.side, .8, .3); side.layers.push(l); persist(); build(); } catch (err) { toast('⚠️'); }
   }
   else if (t.dataset.bind && (t.type === 'checkbox')) { /* handled on input */ }
 });
+app.addEventListener('toggle', e => { if (e.target.classList && e.target.classList.contains('lay')) layOpen = e.target.open; }, true);
 $('#guides').addEventListener('change', e => { S.guides = e.target.checked; persist(); redraw(); });
 addEventListener('resize', () => { if (layoutMode() !== lastDesk) build(); else redraw(); });
 
 /* shell texts */
 document.title = T.title + ' | ' + L.blog.name;
 $('#blog').innerHTML = `${L.blog.pre}<a href="${L.blog.href}" target="_blank" rel="noopener">${esc(L.blog.name)}</a>${L.blog.post}`;
-$('#h1').textContent = T.title; $('#lead').textContent = T.lead;
+$('#h1').innerHTML = `${esc(T.title)} <small class="disc">${esc(T.disc)}</small>`; $('#lead').textContent = T.lead;
 $('#guides').checked = S.guides; $('#guidesLbl').textContent = T.guides; $('#guideNote').textContent = T.guideNote;
 $('#foot').textContent = T.footer;
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(redraw);
