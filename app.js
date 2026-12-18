@@ -271,7 +271,7 @@ function renderCard(canvas, side, key, ppmm, opt = {}, ims = {}) {
   const TW = W + 2 * b, TH = H + 2 * b;
   canvas.width = Math.round(TW * ppmm); canvas.height = Math.round(TH * ppmm);
   const ctx = canvas.getContext('2d'); const P = v => v * ppmm;
-  const d = side.d; const rep = { warn: [], marks: [], text: [] }; const sideName = key === 'front' ? T.front : T.back;
+  const d = side.d; const rep = { warn: [], marks: [], text: [], ypos: {} }; const sideName = key === 'front' ? T.front : T.back;
   const stack = stackOf(side);
   const font = (w, mm) => `${w} ${P(mm)}px ${stack}`;
   const horiz = W >= H; const layout = d.layout[horiz ? 'h' : 'v'];
@@ -338,40 +338,46 @@ function renderCard(canvas, side, key, ppmm, opt = {}, ims = {}) {
   const PX = (pos, w, maxW) => box.x + (maxW - w) * pos / 100;
   const sc = (d.scale || 100) / 100;
   const base = { r: 2.1, h: 4.6, s: 2.6, c: 2.3 };
+  const KS = it => Math.max(0.3, Math.min(6, (+it.s || 100) / 100));
+  const pinned = it => it.yp !== undefined && it.yp !== null && it.yp !== '';
+  const placeY = (it, autoY, h) => { const room = Math.max(0.01, box.h - h); rep.ypos[it.id] = Math.round(Math.max(0, Math.min(100, (autoY - box.y) / room * 100))); return pinned(it) ? box.y + room * (+it.yp) / 100 : autoY; };
+  const onlyHead = !!head && !reading && !subs.length && !contacts.length;
   const cLines = contacts.reduce((a, i) => a + String(i.v).split('\n').length, 0);
   const divH = d.div && (head || subs.length) && contacts.length ? 2.6 : 0;
   const meas = f => {
     let top = 0;
-    if (reading) top += base.r * sc * f * 1.35; if (head) top += base.h * sc * f * 1.25; top += subs.length * base.s * sc * f * 1.5; top += divH;
-    const bot = cLines * base.c * sc * f * 1.55;
+    if (reading) top += base.r * sc * f * 1.35 * KS(reading); if (head) top += base.h * sc * f * 1.25 * KS(head); for (const it of subs) top += base.s * sc * f * 1.5 * KS(it); top += divH;
+    let bot = 0; for (const it of contacts) bot += String(it.v).split('\n').length * base.c * sc * f * 1.55 * KS(it);
     const gap = top > 0 && bot > 0 ? (spread ? 2 : 3) : 0;
     return { top, bot, need: top + bot + gap, gap };
   };
   let f = 1, m = meas(1);
-  while (m.need > box.h && f > 0.72) { f -= 0.02; m = meas(f); }
-  if (m.need > box.h + 0.01) { rep.warn.push(T.wFit(sideName)); rep.marks.push({ x: box.x, y: box.y, w: box.w, h: box.h }); }
+  const manual = on.some(i => (+i.s && +i.s !== 100) || pinned(i));
+  while (!manual && m.need > box.h && f > 0.72) { f -= 0.02; m = meas(f); }
+  if (!manual && m.need > box.h + 0.01) { rep.warn.push(T.wFit(sideName)); rep.marks.push({ x: box.x, y: box.y, w: box.w, h: box.h }); }
   if (!head && !subs.length && !contacts.length && !(side.layers || []).length && !hasQR && key === 'front') rep.warn.push(T.wEmpty);
   const textAt = (txt, wgt, mm, color, y, lh, item, a) => {
     let size = mm; ctx.font = font(wgt, size); let w = ctx.measureText(txt).width / ppmm;
     while (w > box.w && size > mm * 0.72) { size *= 0.97; ctx.font = font(wgt, size); w = ctx.measureText(txt).width / ppmm; }
     const x = PX(posOf(item.x, a), w, box.w);
     if (w > box.w + 0.05) { rep.warn.push(T.wOverflow(sideName, typeName(item))); rep.marks.push({ x, y, w, h: lh }); }
+    const y0 = y; y = placeY(item, y, lh);
     ctx.fillStyle = color; ctx.textBaseline = 'middle'; ctx.fillText(txt, P(x), P(y + lh / 2));
     rep.text.push({ x, y: y + lh * .15, w, h: lh * .7 });
-    return { x, w };
+    return { x, w, dy: y - y0 };
   };
-  let y = spread ? box.y : box.y + (box.h - m.need) / 2;
+  let y = (spread && contacts.length) ? box.y : box.y + (box.h - m.need) / 2;
   let lastHead = null;
-  if (reading) { const lh = base.r * sc * f * 1.35; lastHead = textAt(String(reading.v).trim(), '400', base.r * sc * f, hexA(d.text, .75), y, lh, reading, ah); y += lh; }
-  if (head) { const lh = base.h * sc * f * 1.25; lastHead = textAt(String(head.v).trim(), '700', base.h * sc * f, d.text, y, lh, head, ah); y += lh; }
-  for (const it of subs) { const lh = base.s * sc * f * 1.5; lastHead = textAt(String(it.v).trim(), it.t === 'title' ? '700' : '400', base.s * sc * f, it.t === 'title' || it.t === 'company' ? d.accent : hexA(d.text, .85), y, lh, it, ah); y += lh; }
+  if (reading) { const k = KS(reading), lh = base.r * sc * f * 1.35 * k; lastHead = textAt(String(reading.v).trim(), '400', base.r * sc * f * k, hexA(d.text, .75), y, lh, reading, ah); y += lh; }
+  if (head) { const k = KS(head), lh = base.h * sc * f * 1.25 * k; lastHead = textAt(String(head.v).trim(), '700', base.h * sc * f * k, d.text, y, lh, head, onlyHead && (head.x === undefined || head.x === null || head.x === '') ? 'center' : ah); y += lh; }
+  for (const it of subs) { const k = KS(it), lh = base.s * sc * f * 1.5 * k; lastHead = textAt(String(it.v).trim(), it.t === 'title' ? '700' : '400', base.s * sc * f * k, it.t === 'title' || it.t === 'company' ? d.accent : hexA(d.text, .85), y, lh, it, ah); y += lh; }
   if (divH && lastHead) {
     const lw = 16, pos = head ? posOf(head.x, ah) : A2P(ah); const lx = box.x + (box.w - lw) * pos / 100;
-    ctx.strokeStyle = d.accent; ctx.lineWidth = P(.3); ctx.beginPath(); ctx.moveTo(P(lx), P(y + 1.2)); ctx.lineTo(P(lx + lw), P(y + 1.2)); ctx.stroke(); y += divH;
+    ctx.strokeStyle = d.accent; ctx.lineWidth = P(.3); const dyv = lastHead && lastHead.dy || 0; ctx.beginPath(); ctx.moveTo(P(lx), P(y + 1.2 + dyv)); ctx.lineTo(P(lx + lw), P(y + 1.2 + dyv)); ctx.stroke(); y += divH;
   }
   y = spread ? box.y + box.h - m.bot : y + m.gap;
-  const cs = base.c * sc * f, clh = cs * 1.55;
   for (const it of contacts) {
+    const cs = base.c * sc * f * KS(it), clh = cs * 1.55, nL = String(it.v).split('\n').length, dy = placeY(it, y, clh * nL) - y;
     const lab = labelFor(side, it); const lines = String(it.v).split('\n').map(s => s.trim());
     const lblColor = d.la ? d.accent : d.text; const lw8 = d.lb ? '700' : '400';
     let labW = 0, labTxt = '';
@@ -383,14 +389,14 @@ function renderCard(canvas, side, key, ppmm, opt = {}, ims = {}) {
       while (vw > avail && size > cs * 0.72) { size *= 0.97; ctx.font = font('400', size); vw = ctx.measureText(ln).width / ppmm; }
       const total = labW + vw;
       const x0 = PX(posOf(it.x, ac), total, box.w);
-      const cy = y + clh / 2;
+      const cy = y + dy + clh / 2;
       if (li === 0 && lab) {
         if (lab.icon) drawIcon(ctx, lab.icon, P(x0), P(cy), P(cs * 1.0), lblColor);
         else { ctx.font = font(lw8, cs); ctx.fillStyle = lblColor; ctx.textBaseline = 'middle'; ctx.fillText(labTxt, P(x0), P(cy)); }
       }
       ctx.font = font('400', size); ctx.fillStyle = d.text; ctx.textBaseline = 'middle'; ctx.fillText(ln, P(x0 + labW), P(cy));
-      rep.text.push({ x: x0, y: y + clh * .15, w: total, h: clh * .7 });
-      if (vw > avail + 0.05) { rep.warn.push(T.wOverflow(sideName, typeName(it))); rep.marks.push({ x: x0, y, w: total, h: clh }); }
+      rep.text.push({ x: x0, y: y + dy + clh * .15, w: total, h: clh * .7 });
+      if (vw > avail + 0.05) { rep.warn.push(T.wOverflow(sideName, typeName(it))); rep.marks.push({ x: x0, y: y + dy, w: total, h: clh }); }
       y += clh;
     });
   }
@@ -562,21 +568,26 @@ function itemsBlock(sideKey, side) {
     <div class="items">${rows}</div><button type="button" class="btn line" data-side="${sideKey}" data-act="addCustom">${T.addCustom}</button></section>`;
 }
 let layOpen = false;
+const YPOS = {};
+const pinned0 = it => it.yp !== undefined && it.yp !== null && it.yp !== '';
 function layoutBlock(sideKey, side, lk) {
   const d = side.d; const lay = d.layout[lk];
   const ah = d.ah || (lay === 'center' ? 'center' : 'left'), ac = d.ac || (lay === 'center' ? 'center' : 'left');
   const a2p = a => a === 'center' ? 50 : a === 'right' ? 100 : 0;
   const pv = (v, a) => (v === undefined || v === null || v === '') ? a2p(a) : +v;
   const rows = [];
-  for (const it of side.items) if (it.on) rows.push([it.id, typeName(it) + (String(it.v).trim() ? ' · ' + String(it.v).trim().split('\n')[0].slice(0, 18) : ''), pv(it.x, HEAD_TYPES.includes(it.t) ? ah : ac), 'item']);
+  for (const it of side.items) if (it.on) rows.push([it.id, typeName(it) + (String(it.v).trim() ? ' · ' + String(it.v).trim().split('\n')[0].slice(0, 18) : ''), pv(it.x, HEAD_TYPES.includes(it.t) ? ah : ac), 'item', pinned0(it) ? +it.yp : (YPOS[sideKey] && YPOS[sideKey][it.id] !== undefined ? YPOS[sideKey][it.id] : 50), +it.s || 100]);
   const sl = r => r[3] === 'item'
-    ? `<div class="lrow"><span>${esc(r[1])}</span><input type="range" min="0" max="100" data-side="${sideKey}" data-item="${r[0]}" data-ib="x" value="${r[2]}" aria-label="${esc(r[1])}"></div>`
+    ? `<div class="lrow"><span class="ln">${esc(r[1])}</span>
+      <label>${T.lpX}</label><input type="range" min="0" max="100" data-side="${sideKey}" data-item="${r[0]}" data-ib="x" value="${r[2]}" aria-label="${esc(r[1])} ${T.lpX}">
+      <label>${T.lpY}</label><input type="range" min="0" max="100" data-side="${sideKey}" data-item="${r[0]}" data-ib="yp" value="${r[4]}" aria-label="${esc(r[1])} ${T.lpY}">
+      <label>${T.lpS} <b class="v">${r[5]}%</b></label><input type="range" min="50" max="400" step="5" data-side="${sideKey}" data-item="${r[0]}" data-ib="s" data-unit="%" value="${r[5]}" aria-label="${esc(r[1])} ${T.lpS}"></div>`
     : `<div class="lrow"><span>${esc(r[1])}</span><input type="range" min="0" max="100" data-side="${sideKey}" data-bind="${r[0]}" value="${r[2]}" aria-label="${esc(r[1])}"></div>`;
   return `<details class="lay" ${layOpen ? 'open' : ''}><summary>${T.layout}</summary>
     <label class="chk"><input type="checkbox" data-side="${sideKey}" data-act2="split" ${lay === 'split' ? 'checked' : ''}> ${T.lSplit}</label>
     <label>${T.vmode}</label>${seg('d.vm', [['spread', T.vmSpread], ['compact', T.vmCompact]], d.vm || (lay === 'center' ? 'compact' : 'spread'), sideKey, false)}
     <label>${T.linePos}</label><p class="hint">${T.linePosHint}</p>
-    <div class="allpos">${T.allTo} <button type="button" class="btn line small" data-side="${sideKey}" data-act="allpos" data-val="0">${T.aLeft}</button><button type="button" class="btn line small" data-side="${sideKey}" data-act="allpos" data-val="50">${T.aCenter}</button><button type="button" class="btn line small" data-side="${sideKey}" data-act="allpos" data-val="100">${T.aRight}</button></div>
+    <div class="allpos">${T.allTo} <button type="button" class="btn line small" data-side="${sideKey}" data-act="allpos" data-val="0">${T.aLeft}</button><button type="button" class="btn line small" data-side="${sideKey}" data-act="allpos" data-val="50">${T.aCenter}</button><button type="button" class="btn line small" data-side="${sideKey}" data-act="allpos" data-val="100">${T.aRight}</button> <button type="button" class="btn line small" data-side="${sideKey}" data-act="lineReset">${T.lineReset}</button></div>
     <div class="lrows">${rows.map(sl).join('')}</div></details>`;
 }
 function decoBlock(sideKey, side) {
@@ -592,7 +603,7 @@ function decoBlock(sideKey, side) {
     ${isCoupon ? '' : layoutBlock(sideKey, side, lk)}
     ${isCoupon ? '' : `<label class="chk"><input type="checkbox" data-side="${sideKey}" data-bind="d.div" ${d.div ? 'checked' : ''}> ${T.divider}</label>`}
     <label>${T.font}</label>${seg('d.font', [['sans', T.fSans], ['serif', T.fSerif], ['round', T.fRound], ['classic', T.fClassic]], d.font, sideKey, false)}
-    <label>${T.fontScale} <span class="v">${d.scale}%</span></label><input type="range" min="80" max="125" data-side="${sideKey}" data-bind="d.scale" value="${d.scale}">
+    <label>${T.fontScale} <span class="v">${d.scale}%</span></label><input type="range" min="70" max="160" data-side="${sideKey}" data-bind="d.scale" value="${d.scale}">
     ${isCoupon ? '' : `<label>${T.labelStyle}</label>${seg('d.ls', [['abbr', T.lsAbbr], ['word', T.lsWord], ['en', T.lsEn], ['enUp', T.lsEnUp], ['icon', T.lsIcon], ['none', T.lsNone]], d.ls, sideKey)}
     ${['abbr', 'word', 'en', 'enUp'].includes(d.ls) ? `<label>${T.sep}</label>${seg('d.sep', [[' ', 'M 010'], ['. ', 'M. 010'], [' : ', 'M : 010'], [' | ', 'M | 010'], ['  ', 'M  010']], d.sep, sideKey, false)}` : ''}
     <label class="chk"><input type="checkbox" data-side="${sideKey}" data-bind="d.lb" ${d.lb ? 'checked' : ''}> ${T.labelBold}</label>
@@ -760,6 +771,8 @@ async function draw() {
     const cssW = Math.min(boxW, maxH * (W + 2 * b) / (H + 2 * b));
     const ppmm = cssW / (W + 2 * b) * Math.min(3, devicePixelRatio || 1);
     const rep = renderCard(cv, side, k, ppmm, { guides: S.guides && S.step !== 'save' }, ims);
+    YPOS[k] = rep.ypos;
+    document.querySelectorAll(`input[data-ib="yp"][data-side="${k}"]`).forEach(inp => { const it = side.items.find(x => x.id === inp.dataset.item); if (it && !pinned0(it) && rep.ypos[it.id] !== undefined && document.activeElement !== inp) inp.value = rep.ypos[it.id]; });
     cv.style.width = cssW + 'px';
     warns.push(...rep.warn);
   }
@@ -831,6 +844,7 @@ app.addEventListener('click', async e => {
   else if (act === 'png') { b.disabled = true; try { await exportPNG(b.dataset.k); toast(T.saved); } finally { b.disabled = false; } }
   else if (act === 'pdf') { b.disabled = true; try { await exportPDF(); toast(T.saved); } finally { b.disabled = false; } }
   else if (act === 'allpos') { const v = +b.dataset.val; side.items.forEach(i => i.x = v); persist(); build(); }
+  else if (act === 'lineReset') { side.items.forEach(i => { delete i.x; delete i.yp; delete i.s; }); persist(); build(); }
   else if (act === 'resetSide') {
     const front = b.dataset.side === 'front';
     const r = await modal(front ? T.resetFront : T.resetBack, front ? T.resetFrontAsk : T.resetBackAsk, [[T.resetConfirm, true, 'dark'], [T.cancel, false, 'line']]);
@@ -853,6 +867,7 @@ app.addEventListener('input', e => {
     if (k === 'on') t.closest('.item').classList.toggle('on', t.checked);
     if (k === 'cn') { const h = t.closest('.item').querySelector('.it'); if (h) h.textContent = t.value || L.types.custom[0]; }
     if (t.tagName === 'TEXTAREA') autoGrow(t);
+    if (k === 's') { const v = t.previousElementSibling && t.previousElementSibling.querySelector('.v'); if (v) v.textContent = t.value + '%'; }
     persist(); redraw(); return;
   }
   if (t.dataset.bind) {
